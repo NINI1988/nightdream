@@ -219,6 +219,7 @@ OR
     <string name="import_preferences_requires_pro">Importing settings requires Pro or Actions.</string>
     <string name="import_preferences_success">Settings imported successfully.</string>
     <string name="inner_circle_radius">Inner circle radius</string>
+    <string name="launcher_app_name" translatable="false">NightDream NINI</string>
     <string name="length">Length</string>
     <string name="location_time">location time</string>
     <string name="mailing_list">Public mailing list</string>

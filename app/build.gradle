@@ -48,7 +48,7 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.firebirdberlin.nightdream"
+        applicationId "io.github.nini1988.nightdream"
         minSdk 24
         targetSdk 37
         versionCode 369
@@ -69,7 +69,7 @@ android {
     buildTypes {
         release {
 //            Use debug signing for local testing of minified builds (do not use for production/Play Store)
-//            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.debug
             lintOptions {
                 checkReleaseBuilds = false
                 abortOnError = false

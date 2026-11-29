@@ -119,6 +119,10 @@ final class RadioPlaylistPlayback implements Player.Listener {
         }
     }
 
+    boolean isPlayingLiveRadio() {
+        return step == LIVE;
+    }
+
     boolean handleError() {
         if (closed || step == LIVE) return false;
         // Run after ExoPlayer has finished dispatching the error for the failed media item.

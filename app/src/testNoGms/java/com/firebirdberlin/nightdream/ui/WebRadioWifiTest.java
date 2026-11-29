@@ -33,6 +33,8 @@ import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.net.wifi.WifiManager;
 import android.os.Looper;
+import android.view.View;
+import android.widget.TextView;
 
 import com.firebirdberlin.nightdream.Config;
 import com.firebirdberlin.nightdream.R;
@@ -142,5 +144,102 @@ public class WebRadioWifiTest {
             RadioStreamService.streamingMode = RadioStreamService.StreamingMode.INACTIVE;
         }
     }
+    @Test
+    public void offlineClickShowsNameAndSpinnerThenPersistentTimeout() {
+        WebRadioLayout view = createOfflineRadio();
+        Context context = RuntimeEnvironment.getApplication();
+        try {
+            view.findViewById(R.id.web_radio_button1).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            TextView title = view.findViewById(R.id.web_radio_text_view);
+            assertEquals("Test radio", title.getText().toString());
+            assertEquals(View.VISIBLE,
+                    view.findViewById(R.id.web_radio_progress_bar).getVisibility());
+
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61));
+
+            assertEquals(context.getString(R.string.radio_connection_failed, "Test radio"),
+                    title.getText().toString());
+            assertEquals(View.GONE,
+                    view.findViewById(R.id.web_radio_progress_bar).getVisibility());
+            assertEquals(-1, RadioStreamService.getConnectingStationIndex());
+        } finally {
+            view.onDetachedFromWindow();
+            RadioStreamService.stop(context);
+        }
+    }
+
+    @Test
+    public void secondClickCancelsWifiWaitWithoutShowingAnErrorLater() {
+        WebRadioLayout view = createOfflineRadio();
+        Context context = RuntimeEnvironment.getApplication();
+        try {
+            view.findViewById(R.id.web_radio_button1).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            view.findViewById(R.id.web_radio_button1).performClick();
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61));
+
+            assertEquals(-1, RadioStreamService.getConnectingStationIndex());
+            assertEquals(-1, RadioStreamService.getFailedStationIndex());
+            assertEquals("", ((TextView) view.findViewById(R.id.web_radio_text_view))
+                    .getText().toString());
+            assertEquals(View.GONE,
+                    view.findViewById(R.id.web_radio_progress_bar).getVisibility());
+            assertNull(shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService());
+        } finally {
+            view.onDetachedFromWindow();
+            RadioStreamService.stop(context);
+        }
+    }
+
+    @Test
+    public void playbackFailureRemainsVisibleAfterServiceStops() {
+        WebRadioLayout view = createOfflineRadio();
+        Context context = RuntimeEnvironment.getApplication();
+        ServiceController<RadioStreamService> controller =
+                Robolectric.buildService(RadioStreamService.class).create();
+        try {
+            RadioStreamService.streamingMode = RadioStreamService.StreamingMode.RADIO;
+            ReflectionHelpers.setStaticField(RadioStreamService.class, "radioStationIndex", 0);
+            ReflectionHelpers.callInstanceMethod(controller.get(), "reportConnectionFailure");
+            controller.destroy();
+            controller = null;
+            shadowOf(Looper.getMainLooper()).idle();
+
+            assertEquals(context.getString(R.string.radio_connection_failed, "Test radio"),
+                    ((TextView) view.findViewById(R.id.web_radio_text_view))
+                            .getText().toString());
+            assertEquals(View.GONE,
+                    view.findViewById(R.id.web_radio_progress_bar).getVisibility());
+        } finally {
+            if (controller != null) {
+                controller.destroy();
+            }
+            view.onDetachedFromWindow();
+            RadioStreamService.stop(context);
+        }
+    }
+
+    private WebRadioLayout createOfflineRadio() {
+        Context context = RuntimeEnvironment.getApplication();
+        context.getSharedPreferences(Settings.PREFS_KEY, 0).edit().clear()
+                .putBoolean("radioStreamActivateWiFi", true).commit();
+        RadioStreamService.streamingMode = RadioStreamService.StreamingMode.INACTIVE;
+        RadioStreamService.stop(context);
+        ConnectivityManager connectivity = (ConnectivityManager)
+                context.getSystemService(Context.CONNECTIVITY_SERVICE);
+        shadowOf(connectivity).setNetworkCapabilities(
+                connectivity.getActiveNetwork(), new NetworkCapabilities());
+        RadioStation station = new RadioStation();
+        station.name = "Test radio";
+        station.stream = "https://example.com/radio";
+        station.countryCode = "DE";
+        station.favIcon = "";
+        new Settings(context).persistFavoriteRadioStation(station, 0);
+        WebRadioLayout view = new WebRadioLayout(context);
+        view.onAttachedToWindow();
+        return view;
+    }
+
 }
 

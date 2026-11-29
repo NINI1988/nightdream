@@ -72,6 +72,7 @@ import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
 import com.firebirdberlin.nightdream.VolumeControl;
 import com.firebirdberlin.nightdream.events.AppEventBus;
+import com.firebirdberlin.nightdream.events.OnRadioConnectionChanged;
 import com.firebirdberlin.nightdream.events.OnRadioStreamMetadataUpdated;
 import com.firebirdberlin.nightdream.events.OnRadioStreamReadyForPlayback;
 import com.firebirdberlin.nightdream.events.OnRadioStreamStarted;
@@ -111,6 +112,8 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     static private int radioStationIndex;
     static private RadioStation radioStation;
     private static int manualRadioStartRequestId;
+    private static int connectingStationIndex = -1;
+    private static int failedStationIndex = -1;
     private int manualRadioWifiRequestId = manualRadioStartRequestId;
     private static long sleepTimeInMillis = 0L;
     private static String streamURL = "";
@@ -215,9 +218,32 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         return radioStation;
     }
 
+    public static int getConnectingStationIndex() {
+        return connectingStationIndex;
+    }
+
+    public static int getFailedStationIndex() {
+        return failedStationIndex;
+    }
+
+    private static void setConnectionState(int connectingIndex, int failedIndex) {
+        if (connectingStationIndex == connectingIndex && failedStationIndex == failedIndex) return;
+        connectingStationIndex = connectingIndex;
+        failedStationIndex = failedIndex;
+        AppEventBus.publish(new OnRadioConnectionChanged());
+    }
+
+    private void reportConnectionFailure() {
+        if (streamingMode == StreamingMode.RADIO
+                && manualRadioWifiRequestId == manualRadioStartRequestId) {
+            setConnectionState(-1, radioStationIndex);
+        }
+    }
+
     public static void startStream(Context context, int radioStationIndex) {
         Log.d(TAG, "startStream()");
         if (!Utility.hasNetworkConnection(context)) {
+            setConnectionState(-1, radioStationIndex);
             Toast.makeText(context, R.string.message_no_data_connection, Toast.LENGTH_SHORT).show();
             return;
         }
@@ -232,6 +258,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     public static void startManualRadioStream(Context context, int radioStationIndex) {
         Context appContext = context.getApplicationContext();
         int requestId = ++manualRadioStartRequestId;
+        setConnectionState(radioStationIndex, -1);
         AlarmWifiService.runWhenManualRadioNetworkAvailable(
                 appContext,
                 () -> {
@@ -241,6 +268,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                 },
                 () -> {
                     if (requestId == manualRadioStartRequestId) {
+                        setConnectionState(-1, radioStationIndex);
                         AlarmWifiService.restoreAfterManualRadio(appContext);
                         Toast.makeText(appContext, R.string.message_no_data_connection,
                                 Toast.LENGTH_LONG).show();
@@ -251,6 +279,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
     public static void stop(Context context) {
         manualRadioStartRequestId++;
+        setConnectionState(-1, -1);
         AlarmWifiService.restoreAfterManualRadio(context);
         Intent i = getStopIntent(context);
         context.stopService(i);
@@ -539,6 +568,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             startFallbackAlarm();
         }
 
+        reportConnectionFailure();
         Toast.makeText(this, getString(R.string.radio_stream_failure), Toast.LENGTH_SHORT).show();
         stopSelf();
     }
@@ -555,6 +585,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             startFallbackAlarm();
         }
 
+        reportConnectionFailure();
         Toast.makeText(this, getString(R.string.radio_stream_failure), Toast.LENGTH_SHORT).show();
         stopSelf();
     }
@@ -596,6 +627,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
         // A newer start may already own WiFi before this stopped service is destroyed.
         if (wasManualRadio && manualRadioWifiRequestId == manualRadioStartRequestId) {
+            setConnectionState(-1, failedStationIndex);
             AlarmWifiService.restoreAfterManualRadio(this);
         }
         AppEventBus.publish(new OnRadioStreamStopped());
@@ -691,6 +723,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                 public void onPlayerError(@NonNull PlaybackException error) {
                     Log.e(TAG, "Exoplayer Error: " + error.getMessage());
                     if (playlistPlayback != null && playlistPlayback.handleError()) return;
+                    reportConnectionFailure();
                     updateNotification(error.getMessage());
                     if (alarmIsRunning) {
                         Log.d(TAG, "stopself");
@@ -734,6 +767,10 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             case ExoPlayer.STATE_READY:
                 Log.d(TAG, "The player is able to immediately play from its current position.");
 
+                if (streamingMode == StreamingMode.RADIO
+                        && manualRadioWifiRequestId == manualRadioStartRequestId) {
+                    setConnectionState(-1, -1);
+                }
                 AppEventBus.publish(new OnRadioStreamReadyForPlayback(radioStationIndex));
                 boolean initialPlaylistPlayback = playlistPlayback == null
                         || !playlistFadeInStarted;
@@ -757,8 +794,15 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                 if (playlistPlayback == null) {
                     handler.removeCallbacks(fadeIn);
                 }
+                if (playlistPlayback == null || playlistPlayback.isPlayingLiveRadio()) {
+                    reportConnectionFailure();
+                }
                 break;
             case Player.STATE_BUFFERING:
+                if (streamingMode == StreamingMode.RADIO
+                        && manualRadioWifiRequestId == manualRadioStartRequestId) {
+                    setConnectionState(radioStationIndex, -1);
+                }
                 updateNotification(getResources().getString(R.string.radio_connecting));
                 break;
             case Player.STATE_IDLE:

@@ -363,6 +363,7 @@ OR
     <string name="radio_stream_wifi_after_alarm_restore">vorherigen Zustand wiederherstellen</string>
     <string name="display">Anzeige</string>
     <string name="show_smart_home_menu">Smart-Home-Schaltfläche anzeigen</string>
+    <string name="show_timer_menu">Timer-Schaltfläche anzeigen</string>
     <string name="show_weather_menu">Wetter-Schaltfläche anzeigen</string>
     <string name="show_wifi_status">WLAN-Status anzeigen</string>
     <string name="wifi_status_connected">WLAN</string>

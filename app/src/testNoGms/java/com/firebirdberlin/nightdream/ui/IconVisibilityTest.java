@@ -63,17 +63,24 @@ public class IconVisibilityTest {
             activity.onWindowFocusChanged(true);
             assertEquals(View.GONE, activity.findViewById(R.id.icon_weather_forecast).getVisibility());
             assertEquals(View.GONE, activity.findViewById(R.id.torch_icon).getVisibility());
+            assertEquals(View.GONE, activity.findViewById(R.id.timer_icon).getVisibility());
             assertEquals(View.GONE, activity.findViewById(R.id.wifiStatusView).getVisibility());
 
             preferences.edit().putBoolean("showWeatherMenu", true)
                     .putBoolean("showSmartHomeMenu", true)
+                    .putBoolean("showTimerMenu", true)
                     .putBoolean("showWifiStatus", true).commit();
             activity.onWindowFocusChanged(true);
 
             assertEquals(View.VISIBLE,
                     activity.findViewById(R.id.icon_weather_forecast).getVisibility());
             assertEquals(View.VISIBLE, activity.findViewById(R.id.torch_icon).getVisibility());
+            assertEquals(View.VISIBLE, activity.findViewById(R.id.timer_icon).getVisibility());
             assertEquals(View.VISIBLE, activity.findViewById(R.id.wifiStatusView).getVisibility());
+
+            preferences.edit().putBoolean("showTimerMenu", false).commit();
+            activity.onWindowFocusChanged(true);
+            assertEquals(View.GONE, activity.findViewById(R.id.timer_icon).getVisibility());
         }
     }
 

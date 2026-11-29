@@ -82,7 +82,7 @@ public class Settings {
     public final static int WIND_DIRECTION_ICON_HEADING = DirectionIconView.MODE_HEADING;
     public final static int WIND_DIRECTION_ICON_ORIGIN = DirectionIconView.MODE_ORIGIN;
 
-    private final static String TAG = "NightDream.Settings";
+    private final static String TAG = Settings.class.getSimpleName();
     private static final String FAVORITE_RADIO_STATIONS_KEY = "favoriteRadioStations";
     private boolean activateDoNotDisturb = false;
     public boolean activateDoNotDisturbAllowPriority = true;
@@ -112,6 +112,7 @@ public class Settings {
     private boolean showWeather = false;
     public boolean showWeatherMenu = true;
     public boolean showSmartHomeMenu = true;
+    public boolean showTimerMenu = false;
     public boolean showWifiStatus = true;
     public boolean showApparentTemperature = false;
     public boolean showTemperature = true;
@@ -575,6 +576,7 @@ public class Settings {
         showWeather = settings.getBoolean("showWeather", false);
         showWeatherMenu = settings.getBoolean("showWeatherMenu", true);
         showSmartHomeMenu = settings.getBoolean("showSmartHomeMenu", true);
+        showTimerMenu = settings.getBoolean("showTimerMenu", false);
         showWifiStatus = settings.getBoolean("showWifiStatus", true);
         showApparentTemperature = settings.getBoolean("showApparentTemperature", false);
         showPollen = settings.getBoolean("showPollen", false);

@@ -729,6 +729,8 @@ public class NightDreamUI {
         settings.reload();
         weatherMenuIcon.setVisibility(settings.showWeatherMenu ? View.VISIBLE : View.GONE);
         smartHomeMenuIcon.setVisibility(settings.showSmartHomeMenu ? View.VISIBLE : View.GONE);
+        View timerMenuIcon = sidePanelLeft.findViewById(R.id.timer_icon);
+        timerMenuIcon.setVisibility(settings.showTimerMenu ? View.VISIBLE : View.GONE);
         wifiStatusView.setDisplayEnabled(settings.showWifiStatus);
         notificationStatusBar.removeAllViews();
         notificationStatusBar.setClickable(Settings.useNotificationStatusBar(mContext));

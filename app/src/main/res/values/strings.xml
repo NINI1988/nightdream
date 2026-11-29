@@ -334,6 +334,7 @@ OR
     <string name="product_name_subscription">one-year subscription</string>
     <string name="radio">Radio</string>
     <string name="radio_connecting">connecting</string>
+    <string name="radio_connection_failed" tools:ignore="MissingTranslation">Connection failed: %1$s</string>
     <string name="radio_muting">muting ads</string>
     <string name="radio_next">next station</string>
     <string name="radio_pause">pause radio</string>

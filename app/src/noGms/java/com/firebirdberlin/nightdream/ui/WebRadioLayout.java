@@ -48,6 +48,7 @@ import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
 import com.firebirdberlin.nightdream.events.AppEventBus;
+import com.firebirdberlin.nightdream.events.OnRadioConnectionChanged;
 import com.firebirdberlin.nightdream.events.OnRadioStreamMetadataUpdated;
 import com.firebirdberlin.nightdream.events.OnRadioStreamReadyForPlayback;
 import com.firebirdberlin.nightdream.events.OnRadioStreamStarted;
@@ -71,18 +72,29 @@ public class WebRadioLayout extends RelativeLayout {
     private Settings settings;
     private String metaTitle = null;
     private final java.util.function.Consumer<Object> eventListener = event -> {
-        if (event instanceof OnRadioStreamStarted) {
+        if (event instanceof OnRadioConnectionChanged) {
+            metaTitle = null;
+            handler.removeCallbacks(this.resetDefaultText);
+            setShowConnectingHint(RadioStreamService.getConnectingStationIndex() >= 0);
+            updateText();
+        } else if (event instanceof OnRadioStreamStarted) {
             setShowConnectingHint(true);
             updateText();
         } else if (event instanceof OnRadioStreamReadyForPlayback) {
             setShowConnectingHint(false);
             updateText();
         } else if (event instanceof OnRadioStreamMetadataUpdated) {
+            if (RadioStreamService.getConnectingStationIndex() >= 0
+                    || RadioStreamService.getFailedStationIndex() >= 0) return;
             setShowConnectingHint(false);
             metaTitle = ((OnRadioStreamMetadataUpdated) event).title;
             showMetaTitle(metaTitle);
         } else if (event instanceof OnRadioStreamStopped) {
             Log.d(TAG, "AppEventBus - OnRadioStreamStopped");
+            if (RadioStreamService.getConnectingStationIndex() >= 0) {
+                updateText();
+                return;
+            }
             metaTitle = null;
             updateText();
             setShowConnectingHint(false);
@@ -348,7 +360,8 @@ public class WebRadioLayout extends RelativeLayout {
     }
 
     private void stopRadioStream() {
-        if (RadioStreamService.streamingMode == RadioStreamService.StreamingMode.RADIO) {
+        if (RadioStreamService.streamingMode == RadioStreamService.StreamingMode.RADIO
+                || RadioStreamService.getConnectingStationIndex() >= 0) {
             RadioStreamService.stop(context);
         }
     }
@@ -396,6 +409,7 @@ public class WebRadioLayout extends RelativeLayout {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         AppEventBus.addListener(eventListener);
+        updateText();
         registerAudioVolumeContentObserver();
     }
 
@@ -421,6 +435,7 @@ public class WebRadioLayout extends RelativeLayout {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         AppEventBus.removeListener(eventListener);
+        handler.removeCallbacks(resetDefaultText);
         unregisterAudioVolumeContentObserver();
     }
 
@@ -479,7 +494,18 @@ public class WebRadioLayout extends RelativeLayout {
         int radioStationIndex = RadioStreamService.getCurrentRadioStationIndex();
         RadioStation station = RadioStreamService.getCurrentRadioStation();
 
-        if (RadioStreamService.streamingMode == RadioStreamService.StreamingMode.RADIO) {
+        int connectingIndex = RadioStreamService.getConnectingStationIndex();
+        int failedIndex = RadioStreamService.getFailedStationIndex();
+        if (connectingIndex >= 0 || failedIndex >= 0) {
+            int selectedIndex = connectingIndex >= 0 ? connectingIndex : failedIndex;
+            RadioStation selected = settings.getFavoriteRadioStation(selectedIndex);
+            if (selected != null) {
+                textView.setText(connectingIndex >= 0 ? selected.name
+                        : context.getString(R.string.radio_connection_failed, selected.name));
+            }
+            showConnectingHint = connectingIndex >= 0;
+            setActiveStation(connectingIndex);
+        } else if (RadioStreamService.streamingMode == RadioStreamService.StreamingMode.RADIO) {
             if (radioStationIndex >= 0 && station != null) {
                 textView.setText(Utility.isEmpty(metaTitle) ? station.name : metaTitle);
                 setActiveStation(radioStationIndex);

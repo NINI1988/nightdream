@@ -58,7 +58,7 @@ import com.firebirdberlin.radiostreamapi.models.RadioStation;
 
 public class WebRadioLayout extends RelativeLayout {
 
-    public static String TAG = "WebRadioLayout";
+    public static String TAG = WebRadioLayout.class.getSimpleName();
     final private Handler handler = new Handler(Looper.getMainLooper());
     private final Context context;
     public boolean locked = false;
@@ -201,9 +201,6 @@ public class WebRadioLayout extends RelativeLayout {
             btn.setOnClickListener(buttonOnClickListener);
         }
 
-        int smallestWidth = Utility.getSmallestDisplaySize(context) - Utility.dpToPx(context, 160);
-        maxNumButtons = smallestWidth / Utility.dpToPx(context, 40);
-        Log.i(TAG, "maxNumButtons " + maxNumButtons + ", w:" + smallestWidth + " s: " + Utility.dpToPx(context, 35));
     }
 
     public void startLastActiveRadioStream() {
@@ -334,7 +331,7 @@ public class WebRadioLayout extends RelativeLayout {
             int color = active ? accentColor : textColor;
 
             b.setText(active ? "■" : String.valueOf(i + 1));
-            b.setBackgroundResource(R.drawable.webradio_station_button);
+            b.setBackgroundResource(R.drawable.webradio_station_button_touch);
             Drawable border = b.getBackground();
             if (stations != null && stations.get(i) == null) {
                 border.setAlpha(125);
@@ -529,7 +526,8 @@ public class WebRadioLayout extends RelativeLayout {
             View view = getChildAt(i);
             view.setClickable(clickable);
         }
-        textView.setClickable(clickable);
+        // The title has no action; let touches reach the enlarged station buttons behind it.
+        textView.setClickable(false);
     }
 
     private void updateVolumeMutedIndicator() {

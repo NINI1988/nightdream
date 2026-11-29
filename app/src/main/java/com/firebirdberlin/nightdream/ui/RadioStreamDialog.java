@@ -40,6 +40,7 @@ import android.widget.TextView;
 
 import androidx.core.widget.ContentLoadingProgressBar;
 
+import com.firebirdberlin.nightdream.BuildConfig;
 import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.Utility;
 import com.firebirdberlin.radiostreamapi.CountryRequestTask;
@@ -56,7 +57,7 @@ import java.util.Map;
 public class RadioStreamDialog
         implements StationRequestTask.AsyncResponse, CountryRequestTask.AsyncResponse {
 
-    private final static String TAG = "RadioStreamDialog";
+    private static final String TAG = RadioStreamDialog.class.getSimpleName();
 
     private final Context context;
 
@@ -108,6 +109,13 @@ public class RadioStreamDialog
         noResultsText.setVisibility(View.GONE);
         Button directInputHintText = v.findViewById(R.id.direct_input_hint);
         directInputHintText.setOnClickListener(view -> showManualInputDialog(radioStreamDialogListener));
+
+        View playlistButton = v.findViewById(R.id.add_radio_playlist);
+        if ("noGms".equals(BuildConfig.FLAVOR)) {
+            playlistButton.setVisibility(View.VISIBLE);
+            playlistButton.setOnClickListener(view -> RadioPlaylistDialog.create(
+                    context, null, radioStreamDialogListener, -1).show());
+        }
 
         noDataConnectionText = v.findViewById(R.id.no_data_connection);
         noDataConnectionText.setVisibility(View.GONE);

@@ -334,6 +334,14 @@ OR
     <string name="radio_paused">Radio angehalten</string>
     <string name="radio_play">Radio starten</string>
     <string name="radio_playing">Stream läuft</string>
+    <string name="radio_playlist_add">Antenne-Münster-Playlist</string>
+    <string name="radio_playlist_default_station">Antenne Münster</string>
+    <string name="radio_playlist_minutes">Live-Radio am Anfang (Minuten)</string>
+    <string name="radio_playlist_name">Antenne Münster Morgenplaylist</string>
+    <string name="radio_playlist_news">Antenne Münster Lokalnachrichten</string>
+    <string name="radio_playlist_saved_station">Bisheriger Live-Sender</string>
+    <string name="radio_playlist_sequence">1. Gewählten Sender live für die gewählte Dauer (0 überspringt diesen Schritt)\n2. Letzte verfügbare Lokalnachrichten von Antenne Münster\n3. Gewählten Sender live weiterhören\n\nAußerhalb der lokalen Nachrichtenzeiten kann der Sender eine ältere Ausgabe bereitstellen. Nicht verfügbare Nachrichten werden übersprungen.</string>
+    <string name="radio_playlist_skipped">Lokalnachrichten nicht verfügbar. Das Live-Radio wird fortgesetzt.</string>
     <string name="radio_previous">vorheriger Radiosender</string>
     <string name="radio_station">Sender</string>
     <string name="radio_station_dialog_title">Radiosender auswählen</string>

@@ -40,6 +40,8 @@ public class RadioStation {
     public long bitrate;
     public boolean isUserDefinedStreamUrl = false;
     public long muteDelayInMillis;
+    // A negative value identifies an ordinary station without an Antenne playlist.
+    public int playlistIntroMinutes = -1;
 
     public static RadioStation fromJson(String json) throws JSONException {
         if (json == null) {
@@ -59,6 +61,10 @@ public class RadioStation {
         station.name = jsonStation.getString(JSON_NAME);
         station.countryCode = jsonStation.getString(JSON_COUNTRY);
         station.stream = jsonStation.getString(JSON_STREAM);
+        station.playlistIntroMinutes = jsonStation.optInt("playlistIntroMinutes", -1);
+        if (station.playlistIntroMinutes < -1 || station.playlistIntroMinutes > 180) {
+            station.playlistIntroMinutes = -1;
+        }
         if (jsonStation.has(JSON_FAVICON)) {
             station.favIcon = jsonStation.getString(JSON_FAVICON);
         } else {
@@ -103,6 +109,9 @@ public class RadioStation {
         jsonStation.put(JSON_NAME, name);
         jsonStation.put(JSON_COUNTRY, countryCode);
         jsonStation.put(JSON_STREAM, stream);
+        if (playlistIntroMinutes >= 0) {
+            jsonStation.put("playlistIntroMinutes", playlistIntroMinutes);
+        }
         jsonStation.put(JSON_BITRATE, bitrate);
         jsonStation.put(JSON_USER_DEFINED_STREAM_URL, isUserDefinedStreamUrl);
         jsonStation.put(JSON_MUTE_DELAY_MILLIS, muteDelayInMillis);

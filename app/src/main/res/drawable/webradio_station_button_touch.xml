@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/webradio_station_button"
+    android:insetBottom="@dimen/radio_station_button_touch_extension" />

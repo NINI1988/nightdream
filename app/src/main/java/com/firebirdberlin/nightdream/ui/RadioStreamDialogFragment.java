@@ -24,16 +24,14 @@ import android.content.DialogInterface;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.Window;
-import android.view.WindowManager;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDialogFragment;
 
+import com.firebirdberlin.nightdream.BuildConfig;
 import com.firebirdberlin.nightdream.R;
-import com.firebirdberlin.nightdream.Utility;
 import com.firebirdberlin.radiostreamapi.models.RadioStation;
 
 import java.util.Locale;
@@ -97,6 +95,9 @@ public class RadioStreamDialogFragment extends AppCompatDialogFragment {
 
         if (radioStation == null) {
             return onCreateSearchDialog(savedInstanceState);
+        }
+        if ("noGms".equals(BuildConfig.FLAVOR) && radioStation.playlistIntroMinutes >= 0) {
+            return RadioPlaylistDialog.create(requireContext(), radioStation, listener, stationIndex);
         }
         return onCreateManualInputDialog(savedInstanceState);
     }

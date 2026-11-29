@@ -210,7 +210,11 @@ public class AlarmHandlerService extends BroadcastReceiver {
         time.numAutoSnoozeCycles = (currentAlarm != null && isAutoSnooze)
                 ? currentAlarm.numAutoSnoozeCycles + 1
                 : 0;
+        boolean liveOnly = RadioPlaylistSnooze.prepare(context, time);
         SqliteIntentService.snooze(context, time);
+        if (liveOnly) {
+            RadioPlaylistSnooze.markLiveOnly(context, time);
+        }
     }
 
     @Override

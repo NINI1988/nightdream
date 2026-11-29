@@ -121,6 +121,8 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     long fadeInDelay = 50;
     int maxVolumePercent = 100;
     private ExoPlayer exoPlayer = null;
+    private RadioPlaylistPlayback playlistPlayback;
+    private boolean playlistFadeInStarted;
     private Settings settings = null;
     private SimpleTime alarmTime = null;
     private float currentVolume = 0.f;
@@ -352,6 +354,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) return Service.START_NOT_STICKY;
         Log.d(TAG, "onStartCommand() called. Action: " + intent.getAction());
         settings = new Settings(this);
         isRunning = true;
@@ -490,6 +493,17 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     private void checkStreamAndStart(int radioStationIndex) {
         Log.i(TAG, "checkStreamAndStart radioStationIndex=" + radioStationIndex);
 
+        if (playlistPlayback != null) {
+            playlistPlayback.close();
+            playlistPlayback = null;
+        }
+        if (statusCheckTask != null) {
+            statusCheckTask.cancel(true);
+        }
+        if (resolveStreamUrlTask != null) {
+            resolveStreamUrlTask.cancel(true);
+        }
+
         streamURL = "";
         iconRadio = BitmapFactory.decodeResource(getResources(), R.drawable.ic_radio);
 
@@ -625,7 +639,11 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     private void playStream() {
         Log.i(TAG, "playStream() " + streamURL);
 
-        stopPlaying();
+        boolean isPlaylist = radioStation != null && radioStation.playlistIntroMinutes >= 0;
+        // These timers were scheduled before the asynchronous stream check completed.
+        stopPlaying(isPlaylist);
+
+        playlistFadeInStarted = false;
 
         if (exoPlayer == null) {
             Log.d(TAG, "init exoPlayer");
@@ -672,12 +690,15 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                 @Override
                 public void onPlayerError(@NonNull PlaybackException error) {
                     Log.e(TAG, "Exoplayer Error: " + error.getMessage());
+                    if (playlistPlayback != null && playlistPlayback.handleError()) return;
                     updateNotification(error.getMessage());
                     if (alarmIsRunning) {
                         Log.d(TAG, "stopself");
                         stopSelf();
                         startFallbackAlarm();
                         Toast.makeText(getApplicationContext(), getString(R.string.radio_stream_failure), Toast.LENGTH_SHORT).show();
+                    } else if (playlistPlayback != null) {
+                        stopSelf();
                     }
                 }
 
@@ -697,6 +718,12 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             exoPlayer.setPlayWhenReady(true);
             enableMediaSession();
             exoPlayer.play();
+            if (isPlaylist && !RadioPlaylistSnooze.isLiveOnly(this, alarmTime)) {
+                playlistPlayback = new RadioPlaylistPlayback(this, exoPlayer, handler,
+                        radioStation.playlistIntroMinutes,
+                        streamURL, radioStation.name);
+                playlistPlayback.start();
+            }
         }
     }
 
@@ -708,11 +735,16 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                 Log.d(TAG, "The player is able to immediately play from its current position.");
 
                 AppEventBus.publish(new OnRadioStreamReadyForPlayback(radioStationIndex));
-                if (fadeInState.shouldFadeIn()) {
+                boolean initialPlaylistPlayback = playlistPlayback == null
+                        || !playlistFadeInStarted;
+                if (fadeInState.shouldFadeIn() && initialPlaylistPlayback) {
                     currentVolume = 0.f;
                     handler.postDelayed(fadeIn, muteDelayInMillis);
                 }
-                updateNotification(getResources().getString(R.string.radio_muting));
+                playlistFadeInStarted = true;
+                if (initialPlaylistPlayback) {
+                    updateNotification(getResources().getString(R.string.radio_muting));
+                }
 
                 if (currentStreamType == AudioManager.STREAM_ALARM && alarmTime != null
                         && alarmTime.vibrate && vibrator != null) {
@@ -722,7 +754,9 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                 break;
             case ExoPlayer.STATE_ENDED:
                 Log.d(TAG, "The player finished playing all media");
-                handler.removeCallbacks(fadeIn);
+                if (playlistPlayback == null) {
+                    handler.removeCallbacks(fadeIn);
+                }
                 break;
             case Player.STATE_BUFFERING:
                 updateNotification(getResources().getString(R.string.radio_connecting));
@@ -735,12 +769,24 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
     @SuppressWarnings("deprecation")
     public void stopPlaying() {
+        stopPlaying(false);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void stopPlaying(boolean preserveTimers) {
         Log.d(TAG, "stopPlaying()");
 
-        handler.removeCallbacks(timeout);
+        if (playlistPlayback != null) {
+            playlistPlayback.close();
+            playlistPlayback = null;
+        }
+
+        if (!preserveTimers) {
+            handler.removeCallbacks(timeout);
+            handler.removeCallbacks(startSleep);
+        }
         handler.removeCallbacks(fadeIn);
         handler.removeCallbacks(fadeOut);
-        handler.removeCallbacks(startSleep);
 
         if (exoPlayer != null) {
             if (exoPlayer.isPlaying()) {

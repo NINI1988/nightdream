@@ -340,6 +340,12 @@ OR
     <string name="radio_paused">paused</string>
     <string name="radio_play">play radio</string>
     <string name="radio_playing">playing</string>
+    <string name="radio_playlist_add" tools:ignore="MissingTranslation">Antenne Münster playlist</string>
+    <string name="radio_playlist_minutes" tools:ignore="MissingTranslation">Live radio at the start (minutes)</string>
+    <string name="radio_playlist_name" tools:ignore="MissingTranslation">Antenne Münster morning playlist</string>
+    <string name="radio_playlist_news" tools:ignore="MissingTranslation">Antenne Münster local news</string>
+    <string name="radio_playlist_sequence" tools:ignore="MissingTranslation">1. Antenne Münster live for the selected duration (0 skips this step)\n2. Latest available local news from Antenne Münster\n3. Continue Antenne Münster live\n\nThe broadcaster may provide an older edition outside its local news hours. Unavailable news is skipped.</string>
+    <string name="radio_playlist_skipped" tools:ignore="MissingTranslation">Local news unavailable. Continuing live radio.</string>
     <string name="radio_previous">previous station</string>
     <string name="radio_station">Radio station</string>
     <string name="radio_station_dialog_title">Select a radio station</string>

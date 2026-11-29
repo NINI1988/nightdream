@@ -23,7 +23,9 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.Spinner;
 import android.widget.NumberPicker;
 
 import androidx.annotation.NonNull;
@@ -31,10 +33,14 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 
 import com.firebirdberlin.nightdream.R;
+import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
 import com.firebirdberlin.radiostreamapi.AntenneMuensterPlaylist;
+import com.firebirdberlin.radiostreamapi.models.FavoriteRadioStations;
 import com.firebirdberlin.radiostreamapi.models.RadioStation;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 public final class RadioPlaylistDialog {
@@ -48,6 +54,35 @@ public final class RadioPlaylistDialog {
         View view = LayoutInflater.from(builder.getContext())
                 .inflate(R.layout.radio_playlist_dialog, null);
         EditText name = view.findViewById(R.id.playlist_name);
+        Spinner liveStation = view.findViewById(R.id.playlist_live_station);
+        List<RadioStation> liveStations = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        RadioStation current = new RadioStation();
+        current.name = context.getString(persisted == null
+                ? R.string.radio_playlist_default_station : R.string.radio_playlist_saved_station);
+        current.stream = persisted == null ? AntenneMuensterPlaylist.LIVE_URL : persisted.stream;
+        current.countryCode = persisted == null ? "DE" : persisted.countryCode;
+        current.favIcon = persisted == null ? "" : persisted.favIcon;
+        current.isUserDefinedStreamUrl = true;
+        liveStations.add(current);
+        names.add(current.name);
+        int selected = 0;
+        FavoriteRadioStations favorites = new Settings(context).getFavoriteRadioStations();
+        for (int i = 0; i < FavoriteRadioStations.MAX_NUM_ENTRIES; i++) {
+            RadioStation favorite = favorites.get(i);
+            if (favorite == null || favorite.playlistIntroMinutes >= 0
+                    || Utility.isEmpty(favorite.stream)) {
+                continue;
+            }
+            liveStations.add(favorite);
+            names.add(favorite.name);
+            if (current.stream.equals(favorite.stream)) {
+                selected = liveStations.size() - 1;
+            }
+        }
+        liveStation.setAdapter(new ArrayAdapter<>(builder.getContext(),
+                android.R.layout.simple_spinner_dropdown_item, names));
+        liveStation.setSelection(selected);
         NumberPicker minutes = view.findViewById(R.id.playlist_minutes);
         minutes.setMinValue(0);
         minutes.setMaxValue(180);
@@ -67,9 +102,10 @@ public final class RadioPlaylistDialog {
                     String title = name.getText().toString().trim();
                     station.name = Utility.isEmpty(title)
                             ? context.getString(R.string.radio_playlist_name) : title;
-                    station.countryCode = "DE";
-                    station.stream = AntenneMuensterPlaylist.LIVE_URL;
-                    station.favIcon = "";
+                    RadioStation live = liveStations.get(liveStation.getSelectedItemPosition());
+                    station.countryCode = live.countryCode;
+                    station.stream = live.stream;
+                    station.favIcon = live.favIcon;
                     station.isUserDefinedStreamUrl = true;
                     station.playlistIntroMinutes = minutes.getValue();
                     listener.onRadioStreamSelected(station);

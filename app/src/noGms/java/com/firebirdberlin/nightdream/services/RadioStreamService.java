@@ -718,7 +718,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             exoPlayer.setPlayWhenReady(true);
             enableMediaSession();
             exoPlayer.play();
-            if (radioStation != null && radioStation.playlistIntroMinutes >= 0) {
+            if (isPlaylist && !RadioPlaylistSnooze.isLiveOnly(this, alarmTime)) {
                 playlistPlayback = new RadioPlaylistPlayback(this, exoPlayer, handler,
                         radioStation.playlistIntroMinutes,
                         streamURL, radioStation.name);

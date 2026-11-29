@@ -20,6 +20,19 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:labelFor="@id/playlist_live_station"
+            android:text="@string/radio_station" />
+
+        <Spinner
+            android:id="@+id/playlist_live_station"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:contentDescription="@string/radio_station" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:labelFor="@id/playlist_minutes"
             android:text="@string/radio_playlist_minutes" />
 

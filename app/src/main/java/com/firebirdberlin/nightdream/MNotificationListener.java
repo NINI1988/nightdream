@@ -19,6 +19,7 @@
 package com.firebirdberlin.nightdream;
 
 import android.app.Notification;
+import android.app.NotificationChannel;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
@@ -34,8 +35,13 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
@@ -53,15 +59,18 @@ import com.firebirdberlin.nightdream.events.OnNotificationsUpdated;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MNotificationListener extends NotificationListenerService {
 
     public static boolean running = false;
+    public static boolean DEBUG_ADD_TEST_SOUND = false;
     private static volatile MNotificationListener instance;
     private static final String TAG = MNotificationListener.class.getSimpleName();
     private final ExecutorService notificationExecutor = Executors.newSingleThreadExecutor();
@@ -69,8 +78,37 @@ public class MNotificationListener extends NotificationListenerService {
     private final List<NotificationApp> notificationApps = new ArrayList<>();
     int minNotificationImportance = 2;
 
+    private final List<Uri> pendingBatchSounds = new CopyOnWriteArrayList<>();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private boolean isFlushScheduled = false;
+
+    private final Runnable flushBatchRunnable = () -> {
+        isFlushScheduled = false;
+        flushPendingBatchSounds();
+    };
+
     public static MNotificationListener getInstance() {
         return instance;
+    }
+
+    @SuppressWarnings("unused")
+    public static void addDebugSoundToBatch(Context context) {
+        Log.d(TAG, "addDebugSoundToBatch called");
+        MNotificationListener listener = instance;
+        if (listener != null) {
+            Uri defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            if (defaultUri != null) {
+                listener.pendingBatchSounds.add(defaultUri);
+                Settings settings = new Settings(context);
+                listener.scheduleBatchFlush(settings.notificationSoundIntervalMinutes);
+                Log.d(TAG, "Added debug sound to batch: " + defaultUri
+                        + ". Total pending sounds: " + listener.pendingBatchSounds.size());
+            } else {
+                Log.w(TAG, "addDebugSoundToBatch: default notification URI is null");
+            }
+        } else {
+            Log.w(TAG, "addDebugSoundToBatch: MNotificationListener instance is null");
+        }
     }
 
     public static void requestNotificationList(Context context) {
@@ -156,7 +194,35 @@ public class MNotificationListener extends NotificationListenerService {
 
         Log.i(TAG, "++++ notification posted ++++");
         logNotification(sbn);
-        if (shallIgnoreNotification(sbn)) return;
+        if (shallIgnoreNotification(sbn)) {
+            Log.d(TAG, "onNotificationPosted: Notification ignored by filter rules.");
+            return;
+        }
+
+        Settings settings = new Settings(this);
+        boolean dndActive = settings.shallActivateDoNotDisturb();
+        boolean soundsEnabled = settings.playNotificationSoundsEnabled;
+        Log.d(TAG, "onNotificationPosted: sound check - dndActive=" + dndActive
+                + ", playNotificationSoundsEnabled=" + soundsEnabled
+                + ", DEBUG_ADD_TEST_SOUND=" + DEBUG_ADD_TEST_SOUND);
+
+        if ((dndActive && soundsEnabled) || DEBUG_ADD_TEST_SOUND) {
+            Uri soundUri = getNotificationSoundUri(sbn);
+            if (soundUri != null) {
+                if (!pendingBatchSounds.contains(soundUri)) {
+                    pendingBatchSounds.add(soundUri);
+                    Log.d(TAG, "Added sound URI to batch: " + soundUri
+                            + ". Total pending sounds: " + pendingBatchSounds.size());
+                } else {
+                    Log.d(TAG, "Sound URI already in batch, skipping duplicate: " + soundUri);
+                }
+                scheduleBatchFlush(settings.notificationSoundIntervalMinutes);
+            } else {
+                Log.w(TAG, "Notification posted but soundUri is null.");
+            }
+        } else {
+            Log.d(TAG, "Notification sound skipped (DND or sound setting inactive).");
+        }
 
         Intent i = getIntentForBroadCast(sbn);
         if (i != null) {
@@ -167,6 +233,121 @@ public class MNotificationListener extends NotificationListenerService {
 
         if (!Utility.isScreenOn(this)) {
             conditionallyStartActivity();
+        }
+    }
+
+    private Uri getNotificationSoundUri(StatusBarNotification sbn) {
+        Notification notification = sbn.getNotification();
+        if (notification == null) return null;
+
+        Uri soundUri = null;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Ranking ranking = getRanking(sbn);
+            if (ranking != null) {
+                NotificationChannel channel = ranking.getChannel();
+                if (channel != null) {
+                    soundUri = channel.getSound();
+                    Log.d(TAG, "getNotificationSoundUri: channel soundUri=" + soundUri);
+                } else {
+                    Log.d(TAG, "getNotificationSoundUri: NotificationChannel is null for key="
+                            + sbn.getKey());
+                }
+            } else {
+                Log.d(TAG, "getNotificationSoundUri: Ranking is null for key=" + sbn.getKey());
+            }
+        }
+        if (soundUri == null) {
+            soundUri = notification.sound;
+            if (soundUri != null) {
+                Log.d(TAG, "getNotificationSoundUri: notification.sound=" + soundUri);
+            }
+        }
+        if (soundUri == null && (notification.defaults & Notification.DEFAULT_SOUND) != 0) {
+            soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            Log.d(TAG, "getNotificationSoundUri: using DEFAULT_SOUND=" + soundUri);
+        }
+
+        if (soundUri == null) {
+            soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            Log.d(TAG, "getNotificationSoundUri: fallback to default notification soundUri="
+                    + soundUri);
+        }
+
+        Log.d(TAG, "getNotificationSoundUri: resolved soundUri=" + soundUri);
+        return soundUri;
+    }
+
+    private synchronized void scheduleBatchFlush(int intervalMinutes) {
+        if (isFlushScheduled) {
+            Log.d(TAG, "scheduleBatchFlush: flush already scheduled.");
+            return;
+        }
+
+        int actualIntervalMinutes = intervalMinutes > 0 ? intervalMinutes : 5;
+
+        Calendar now = Calendar.getInstance();
+        int currentMinute = now.get(Calendar.MINUTE);
+        int nextIntervalMinute = ((currentMinute / actualIntervalMinutes) + 1) * actualIntervalMinutes;
+
+        Calendar target = (Calendar) now.clone();
+        target.set(Calendar.MINUTE, 0);
+        target.set(Calendar.SECOND, 0);
+        target.set(Calendar.MILLISECOND, 0);
+        target.add(Calendar.MINUTE, nextIntervalMinute);
+
+        long delayMs = target.getTimeInMillis() - now.getTimeInMillis();
+        if (delayMs <= 0) {
+            delayMs = actualIntervalMinutes * 60_000L;
+        }
+
+        Log.d(TAG, "scheduleBatchFlush: intervalMinutes=" + actualIntervalMinutes
+                + ", target=" + target.getTime() + ", delayMs=" + delayMs);
+        isFlushScheduled = true;
+        mainHandler.postDelayed(flushBatchRunnable, delayMs);
+    }
+
+    private void flushPendingBatchSounds() {
+        if (pendingBatchSounds.isEmpty()) {
+            Log.d(TAG, "flushPendingBatchSounds: pendingBatchSounds is empty.");
+            return;
+        }
+
+        List<Uri> soundsToPlay = new ArrayList<>();
+        for (Uri uri : pendingBatchSounds) {
+            if (uri != null && !soundsToPlay.contains(uri)) {
+                soundsToPlay.add(uri);
+            }
+        }
+        pendingBatchSounds.clear();
+
+        Log.d(TAG, "flushPendingBatchSounds: flushing " + soundsToPlay.size() + " unique sound(s).");
+        int maxSounds = Math.min(soundsToPlay.size(), 5);
+        for (int index = 0; index < maxSounds; index++) {
+            final Uri soundUri = soundsToPlay.get(index);
+            final long delay = index * 500L;
+            Log.d(TAG, "flushPendingBatchSounds: scheduling play for index " + index
+                    + " with delay " + delay + " ms, soundUri=" + soundUri);
+            mainHandler.postDelayed(() -> playSoundUri(soundUri), delay);
+        }
+    }
+
+    private void playSoundUri(Uri soundUri) {
+        if (soundUri == null) {
+            Log.w(TAG, "playSoundUri: soundUri is null");
+            return;
+        }
+        Log.d(TAG, "playSoundUri: attempting to play soundUri=" + soundUri);
+        try {
+            Ringtone ringtone = RingtoneManager.getRingtone(getApplicationContext(), soundUri);
+            if (ringtone != null) {
+                Log.d(TAG, "playSoundUri: playing ringtone title='"
+                        + ringtone.getTitle(getApplicationContext()) + "' for Uri=" + soundUri);
+                ringtone.play();
+            } else {
+                Log.w(TAG, "playSoundUri: RingtoneManager returned null for soundUri=" + soundUri);
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Error playing sound URI: " + soundUri, e);
         }
     }
 

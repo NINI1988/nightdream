@@ -82,7 +82,7 @@ public class Settings {
     public final static int WIND_DIRECTION_ICON_HEADING = DirectionIconView.MODE_HEADING;
     public final static int WIND_DIRECTION_ICON_ORIGIN = DirectionIconView.MODE_ORIGIN;
 
-    private final static String TAG = "NightDream.Settings";
+    private final static String TAG = Settings.class.getSimpleName();
     private static final String FAVORITE_RADIO_STATIONS_KEY = "favoriteRadioStations";
     private boolean activateDoNotDisturb = false;
     public boolean activateDoNotDisturbAllowPriority = true;
@@ -112,6 +112,7 @@ public class Settings {
     private boolean showWeather = false;
     public boolean showWeatherMenu = true;
     public boolean showSmartHomeMenu = true;
+    public boolean showTimerMenu = false;
     public boolean showWifiStatus = true;
     public boolean showApparentTemperature = false;
     public boolean showTemperature = true;
@@ -123,6 +124,9 @@ public class Settings {
     public boolean stopAlarmOnLongPress = false;
     public boolean stopAlarmWithSlider = false;
     public boolean useAlarmSwipeGesture = false;
+    public static final String ALARM_SWIPE_MODE_ALARM = "alarm";
+    public static final String ALARM_SWIPE_MODE_POWER_NAP = "power_nap";
+    public String alarmSwipeMode = ALARM_SWIPE_MODE_ALARM;
     public boolean showAlarmsPersistently = false;
     public boolean isUIlocked = false;
     public boolean radioStreamMusicIsAllowedForAlarms = false;
@@ -205,6 +209,11 @@ public class Settings {
     public Set<Integer> autostartWeekdays;
     public Set<Integer> alwaysOnWeekdays;
     public Set<Integer> scheduledAutostartWeekdays;
+    public Set<Integer> dndWeekdays;
+    public int dndTimeRangeStartInMinutes = -1;
+    public int dndTimeRangeEndInMinutes = -1;
+    public boolean playNotificationSoundsEnabled = false;
+    public int notificationSoundIntervalMinutes = 5;
     public double NOISE_AMPLITUDE_WAKE = Config.NOISE_AMPLITUDE_WAKE;
     public double NOISE_AMPLITUDE_SLEEP = Config.NOISE_AMPLITUDE_SLEEP;
     public int clockLayout;
@@ -538,6 +547,14 @@ public class Settings {
         maxBrightnessBattery = 0.01f * settings.getInt("maxBrightnessBattery", 25);
         nightModeTimeRangeStartInMinutes = settings.getInt("nightmode_timerange_start_minutes", -1);
         nightModeTimeRangeEndInMinutes = settings.getInt("nightmode_timerange_end_minutes", -1);
+        dndTimeRangeStartInMinutes = settings.getInt("dnd_time_range_start_minutes", -1);
+        dndTimeRangeEndInMinutes = settings.getInt("dnd_time_range_end_minutes", -1);
+        playNotificationSoundsEnabled = settings.getBoolean("playNotificationSoundsEnabled", false);
+        try {
+            notificationSoundIntervalMinutes = Integer.parseInt(settings.getString("notificationSoundIntervalMinutes", "5"));
+        } catch (Exception e) {
+            notificationSoundIntervalMinutes = 5;
+        }
         unlockCount = settings.getInt("unlockCount", 0);
         lastUnlockHintShownTime = settings.getLong("lastUnlockHintShownTime", 0L);
         lastReviewRequestTime = settings.getLong("lastReviewRequestTime", 0L);
@@ -559,6 +576,7 @@ public class Settings {
         showWeather = settings.getBoolean("showWeather", false);
         showWeatherMenu = settings.getBoolean("showWeatherMenu", true);
         showSmartHomeMenu = settings.getBoolean("showSmartHomeMenu", true);
+        showTimerMenu = settings.getBoolean("showTimerMenu", false);
         showWifiStatus = settings.getBoolean("showWifiStatus", true);
         showApparentTemperature = settings.getBoolean("showApparentTemperature", false);
         showPollen = settings.getBoolean("showPollen", false);
@@ -580,6 +598,7 @@ public class Settings {
         useDeviceLock = settings.getBoolean("useDeviceLock", false);
         nightModeActivationMode = Integer.parseInt(settings.getString("nightModeActivationMode", "0"));
         useAlarmSwipeGesture = settings.getBoolean("useAlarmSwipeGesture", false);
+        alarmSwipeMode = settings.getString("alarmSwipeMode", ALARM_SWIPE_MODE_ALARM);
         showAlarmsPersistently = settings.getBoolean("showAlarmsPersistently", false);
         radioStreamMusicIsAllowedForAlarms = settings.getBoolean("radioStreamMusicIsAllowedForAlarms", false);
         radioStreamRequireWiFi = settings.getBoolean("radioStreamRequireWiFi", false);
@@ -630,6 +649,13 @@ public class Settings {
         scheduledAutostartWeekdays = new HashSet<>();
         for (String weekday : scheduledAutostartWeekdaysStrings) {
             scheduledAutostartWeekdays.add(Integer.valueOf(weekday));
+        }
+        Set<String> dndWeekdaysStrings = settings.getStringSet("dndWeekdays", defaultWeekdays);
+        dndWeekdays = new HashSet<>();
+        if (dndWeekdaysStrings != null) {
+            for (String weekday : dndWeekdaysStrings) {
+                dndWeekdays.add(Integer.valueOf(weekday));
+            }
         }
     }
 
@@ -1009,7 +1035,27 @@ public class Settings {
         if (!purchaseManager.isPurchased(PurchaseManager.ITEM_ACTIONS)) {
             return false;
         }
-        return activateDoNotDisturb;
+        if (!activateDoNotDisturb) {
+            return false;
+        }
+        Calendar now = Calendar.getInstance();
+        if (dndWeekdays != null && !dndWeekdays.isEmpty() && !dndWeekdays.contains(now.get(Calendar.DAY_OF_WEEK))) {
+            return false;
+        }
+        if (dndTimeRangeStartInMinutes >= 0 && dndTimeRangeEndInMinutes >= 0) {
+            Calendar start = new SimpleTime(dndTimeRangeStartInMinutes).getCalendar();
+            Calendar end = new SimpleTime(dndTimeRangeEndInMinutes).getCalendar();
+            if (end.before(start)) {
+                if (!now.after(start) && !now.before(end)) {
+                    return false;
+                }
+            } else if (!start.equals(end)) {
+                if (!now.after(start) || !now.before(end)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     public boolean isSpeakTimeEnabled() {

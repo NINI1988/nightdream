@@ -45,6 +45,7 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
@@ -58,6 +59,7 @@ import android.view.ScaleGestureDetector;
 import android.view.ScaleGestureDetector.OnScaleGestureListener;
 import android.view.View;
 import android.view.View.OnClickListener;
+import android.view.ViewStub;
 import android.view.Window;
 import android.view.WindowManager.LayoutParams;
 import android.view.animation.AlphaAnimation;
@@ -96,6 +98,8 @@ import com.firebirdberlin.nightdream.models.ParticleEffect;
 import com.firebirdberlin.nightdream.models.ThemePreset;
 import com.firebirdberlin.nightdream.repositories.ThemePresetManager;
 import com.firebirdberlin.nightdream.services.AlarmHandlerService;
+import com.firebirdberlin.nightdream.services.AlarmService;
+import com.firebirdberlin.nightdream.services.RadioStreamService;
 import com.firebirdberlin.nightdream.ui.background.ImageViewExtended;
 import com.firebirdberlin.nightdream.ui.background.PulsingStarsOverlayView;
 import com.firebirdberlin.nightdream.ui.background.SnowOverlayView;
@@ -140,8 +144,8 @@ public class NightDreamUI {
     private final RelativeLayout parentLayout;
     private final ExifView exifView;
     private final ImageViewExtended[] backgroundImages = new ImageViewExtended[2];
-    private final SnowOverlayView snowOverlayView;
-    private final PulsingStarsOverlayView starsOverlayView;
+    private SnowOverlayView snowOverlayView;
+    private PulsingStarsOverlayView starsOverlayView;
     private final View backgroundScrim;
     private final ImageView menuIcon;
     private final ImageView nightModeIcon;
@@ -178,6 +182,7 @@ public class NightDreamUI {
     private int lastPointerCount = 0;
     private float lastThreeFingerX = 0f;
     private float lastThreeFingerY = 0f;
+    private float volumeScrollAccumulator = 0f;
     private final Settings settings;
     private final Window window;
     private final Runnable fadeClock = new Runnable() {
@@ -425,15 +430,49 @@ public class NightDreamUI {
             }
 
             @Override
+            public boolean onDown(@NonNull MotionEvent e) {
+                volumeScrollAccumulator = 0f;
+                return false;
+            }
+
+            @Override
             public boolean onScroll(MotionEvent e1, @NonNull MotionEvent e2, float distanceX, float distanceY) {
                 Log.d(TAG, "onScroll");
-                if (
-                        clockLayoutContainer == null || brightnessProgress == null
-                ) return false;
+                if (clockLayoutContainer == null || brightnessProgress == null) return false;
+
+                Point size = Utility.getDisplaySize(mContext);
+                boolean isAudioActive = RadioStreamService.isRunning || AlarmService.isRunning;
+                if (isAudioActive && e1 != null && e1.getX() > size.x * 0.75f
+                        && Math.abs(distanceY) > Math.abs(distanceX)) {
+                    AudioManager audio =
+                            (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
+                    if (audio != null) {
+                        int streamType = AlarmService.isRunning ? AudioManager.STREAM_ALARM :
+                                (RadioStreamService.currentStreamType
+                                        != AudioManager.USE_DEFAULT_STREAM_TYPE
+                                        ? RadioStreamService.currentStreamType
+                                        : AudioManager.STREAM_MUSIC);
+                        int maxVol = audio.getStreamMaxVolume(streamType);
+                        if (maxVol > 0) {
+                            float stepThreshold = size.y / (float) maxVol;
+                            volumeScrollAccumulator += distanceY;
+                            int steps = (int) (volumeScrollAccumulator / stepThreshold);
+                            if (steps != 0) {
+                                volumeScrollAccumulator -= steps * stepThreshold;
+                                int currentVol = audio.getStreamVolume(streamType);
+                                int newVol = Math.min(maxVol, Math.max(0, currentVol + steps));
+                                audio.setStreamVolume(
+                                        streamType, newVol, AudioManager.FLAG_SHOW_UI
+                                );
+                            }
+                            return true;
+                        }
+                    }
+                }
+
                 if (brightnessProgress.getVisibility() == View.VISIBLE) {
                     clockLayoutContainer.getLocationInWindow(rect);
-                    if (e1.getY() < rect[1] && e2.getY() < rect[1]) {
-                        Point size = Utility.getDisplaySize(mContext);
+                    if (e1 != null && e1.getY() < rect[1] && e2.getY() < rect[1]) {
                         float dx = -2.f * (distanceX / size.x);
                         float value = (mode == 0) ? settings.getNightModeBrightness() : settings.getBrightnessOffset();
                         value += dx;
@@ -486,8 +525,7 @@ public class NightDreamUI {
         backgroundImages[0] = rootView.findViewById(R.id.background_view);
         backgroundImages[1] = rootView.findViewById(R.id.background_view2);
         backgroundScrim = rootView.findViewById(R.id.background_scrim);
-        snowOverlayView = rootView.findViewById(R.id.snow_overlay_view);
-        starsOverlayView = rootView.findViewById(R.id.stars_overlay_view);
+
         activeBackgroundImage = 1;
         backgroundBurnInHelper = new BackgroundBurnInProtectionHelper(mContext, handler);
 
@@ -691,6 +729,8 @@ public class NightDreamUI {
         settings.reload();
         weatherMenuIcon.setVisibility(settings.showWeatherMenu ? View.VISIBLE : View.GONE);
         smartHomeMenuIcon.setVisibility(settings.showSmartHomeMenu ? View.VISIBLE : View.GONE);
+        View timerMenuIcon = sidePanelLeft.findViewById(R.id.timer_icon);
+        timerMenuIcon.setVisibility(settings.showTimerMenu ? View.VISIBLE : View.GONE);
         wifiStatusView.setDisplayEnabled(settings.showWifiStatus);
         notificationStatusBar.removeAllViews();
         notificationStatusBar.setClickable(Settings.useNotificationStatusBar(mContext));
@@ -1286,7 +1326,11 @@ public class NightDreamUI {
         bottomPanelLayout.setRssEnabled(settings.isRssEnabled());
         bottomPanelLayout.setNotifyForUpComingAlarms(settings.notifyForUpcomingAlarms);
         bottomPanelLayout.setShowAlarmsPersistently(settings.showAlarmsPersistently);
-        bottomPanelLayout.setUseAlarmSwipeGesture(settings.useAlarmSwipeGesture);
+        if (bottomPanelLayout.isPowerNapMode()) {
+            bottomPanelLayout.setUseAlarmSwipeGesture(true, Settings.ALARM_SWIPE_MODE_POWER_NAP);
+        } else {
+            bottomPanelLayout.setUseAlarmSwipeGesture(settings.useAlarmSwipeGesture, settings.alarmSwipeMode);
+        }
         bottomPanelLayout.setup();
     }
 
@@ -1677,16 +1721,75 @@ public class NightDreamUI {
     }
 
     public void updateThemeOverlays() {
-        if (snowOverlayView == null || starsOverlayView == null) return;
-
         boolean isEligible = ThemePresetManager.isUserEligible(mContext);
         SharedPreferences prefs = ThemePresetManager.getPreferences(mContext);
         boolean animEnabled = isEligible && prefs.getBoolean("theme_animation_enabled", false);
-        ParticleEffect particleEffect = ParticleEffect.fromPreference(prefs, "theme_particle_effect", ParticleEffect.SNOW);
+        ParticleEffect particleEffect = ParticleEffect.fromPreference(
+                prefs, "theme_particle_effect", ParticleEffect.SNOW
+        );
 
         boolean snowEnabled = animEnabled && (particleEffect == ParticleEffect.SNOW);
         boolean starsEnabled = animEnabled && (particleEffect == ParticleEffect.GOLDEN_STARS);
         boolean animOnlyCharging = prefs.getBoolean("theme_animation_only_charging", false);
+
+        if (!snowEnabled && !starsEnabled) {
+            if (snowOverlayView != null) {
+                snowOverlayView.setVisibility(View.GONE);
+            }
+            if (starsOverlayView != null) {
+                starsOverlayView.setVisibility(View.GONE);
+            }
+            return;
+        }
+
+        if (snowEnabled) {
+            if (snowOverlayView == null) {
+                ViewStub stub = mainFrame.findViewById(R.id.snow_overlay_stub);
+                if (stub != null) {
+                    snowOverlayView = (SnowOverlayView) stub.inflate();
+                }
+            }
+            if (snowOverlayView != null) {
+                snowOverlayView.setVisibility(View.VISIBLE);
+                snowOverlayView.setSnowEnabled(true);
+            }
+        } else {
+            if (snowOverlayView != null) {
+                snowOverlayView.setVisibility(View.GONE);
+            }
+        }
+
+        if (starsEnabled) {
+            if (starsOverlayView == null) {
+                ViewStub stub = mainFrame.findViewById(R.id.stars_overlay_stub);
+                if (stub != null) {
+                    starsOverlayView = (PulsingStarsOverlayView) stub.inflate();
+                }
+            }
+            if (starsOverlayView != null) {
+                starsOverlayView.setVisibility(View.VISIBLE);
+                String activePresetId = ThemePresetManager.getActivePresetId(mContext);
+                ThemePreset preset = ThemePresetManager.getPreset(activePresetId);
+                if (preset != null) {
+                    starsOverlayView.setMaxYRatio(
+                            preset.starMaxYRatio > 0 ? preset.starMaxYRatio : 0.75f
+                    );
+                    starsOverlayView.setStarSizeScale(
+                            preset.starSizeScale > 0 ? preset.starSizeScale : 1.0f
+                    );
+                    starsOverlayView.setNumStars(preset.starCount > 0 ? preset.starCount : 25);
+                } else {
+                    starsOverlayView.setMaxYRatio(0.75f);
+                    starsOverlayView.setStarSizeScale(1.0f);
+                    starsOverlayView.setNumStars(25);
+                }
+                starsOverlayView.setStarsEnabled(true);
+            }
+        } else {
+            if (starsOverlayView != null) {
+                starsOverlayView.setVisibility(View.GONE);
+            }
+        }
 
         IntentFilter filter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
         Intent batteryStatus = mContext.registerReceiver(null, filter);
@@ -1697,28 +1800,20 @@ public class NightDreamUI {
                          status == BatteryManager.BATTERY_STATUS_FULL;
         }
 
-        snowOverlayView.setSnowEnabled(snowEnabled);
-
-        String activePresetId = ThemePresetManager.getActivePresetId(mContext);
-        ThemePreset preset = ThemePresetManager.getPreset(activePresetId);
-        if (preset != null) {
-            starsOverlayView.setMaxYRatio(preset.starMaxYRatio > 0 ? preset.starMaxYRatio : 0.75f);
-            starsOverlayView.setStarSizeScale(preset.starSizeScale > 0 ? preset.starSizeScale : 1.0f);
-            starsOverlayView.setNumStars(preset.starCount > 0 ? preset.starCount : 25);
-        } else {
-            starsOverlayView.setMaxYRatio(0.75f);
-            starsOverlayView.setStarSizeScale(1.0f);
-            starsOverlayView.setNumStars(25);
+        boolean pauseForBattery = animOnlyCharging && !isCharging;
+        if (snowOverlayView != null) {
+            snowOverlayView.setPausedByPowerSetting(pauseForBattery);
+        }
+        if (starsOverlayView != null) {
+            starsOverlayView.setPausedByPowerSetting(pauseForBattery);
         }
 
-        starsOverlayView.setStarsEnabled(starsEnabled);
-
-        boolean pauseForBattery = animOnlyCharging && !isCharging;
-        snowOverlayView.setPausedByPowerSetting(pauseForBattery);
-        starsOverlayView.setPausedByPowerSetting(pauseForBattery);
-
-        if (snowEnabled) snowOverlayView.invalidate();
-        if (starsEnabled) starsOverlayView.invalidate();
+        if (snowEnabled && snowOverlayView != null) {
+            snowOverlayView.invalidate();
+        }
+        if (starsEnabled && starsOverlayView != null) {
+            starsOverlayView.invalidate();
+        }
     }
 
     private void blinkIfLocked() {

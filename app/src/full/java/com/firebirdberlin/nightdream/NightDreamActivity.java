@@ -65,6 +65,7 @@ import com.firebirdberlin.nightdream.events.OnAlarmStarted;
 import com.firebirdberlin.nightdream.events.OnAlarmStopped;
 import com.firebirdberlin.nightdream.events.OnLightSensorValueTimeout;
 import com.firebirdberlin.nightdream.events.OnNewLightSensorValue;
+import com.firebirdberlin.nightdream.events.OnPowerConnectionChanged;
 import com.firebirdberlin.nightdream.events.OnRadioStreamStarted;
 import com.firebirdberlin.nightdream.events.OnRadioStreamStopped;
 import com.firebirdberlin.nightdream.models.BatteryValue;
@@ -737,6 +738,41 @@ public class NightDreamActivity extends BillingHelperActivity
     }
 
     @SuppressWarnings("UnusedParameters")
+    public void onTimerClick(View v) {
+        if (AlarmHandlerService.alarmIsRunning()) return;
+
+        boolean isTimerActive = sidePanelLeft != null && sidePanelLeft.isTimerIconActive();
+
+        if (isTimerActive) {
+            bottomPanelLayout.setUseAlarmSwipeGesture(
+                    mySettings.useAlarmSwipeGesture,
+                    mySettings.alarmSwipeMode
+            );
+            bottomPanelLayout.setActivePanel(BottomPanelLayout.Panel.NONE);
+        } else {
+            if (RadioStreamService.isRunning) {
+                RadioStreamService.stop(this);
+            }
+            if (mCastSession != null) {
+                RemoteMediaClient mRemoteMediaPlayer = mCastSession.getRemoteMediaClient();
+                if (mRemoteMediaPlayer != null) {
+                    mRemoteMediaPlayer.stop();
+                }
+                SessionManager mSessionManager = mCastContext.getSessionManager();
+                mSessionManager.endCurrentSession(true);
+            }
+            RadioStreamService.isRunning = false;
+
+            bottomPanelLayout.setUseAlarmSwipeGesture(true, Settings.ALARM_SWIPE_MODE_POWER_NAP);
+            bottomPanelLayout.setActivePanel(BottomPanelLayout.Panel.ALARM_CLOCK);
+        }
+        updateSidePanelIcons();
+        if (nightDreamUI != null) {
+            nightDreamUI.showAlarmClock();
+        }
+    }
+
+    @SuppressWarnings("UnusedParameters")
     public void onRadioClick(View v) {
         if (AlarmHandlerService.alarmIsRunning()) {
             AlarmHandlerService.stop(this);
@@ -752,7 +788,11 @@ public class NightDreamActivity extends BillingHelperActivity
                 RadioStreamService.stop(this);
                 AlarmWifiService.restoreAfterManualRadio(this);
             }
-            bottomPanelLayout.setActivePanel(BottomPanelLayout.Panel.ALARM_CLOCK);
+            bottomPanelLayout.setActivePanel(BottomPanelLayout.Panel.NONE);
+            bottomPanelLayout.setUseAlarmSwipeGesture(
+                    mySettings.useAlarmSwipeGesture,
+                    mySettings.alarmSwipeMode
+            );
             if (mCastSession != null) {
                 RemoteMediaClient mRemoteMediaPlayer = mCastSession.getRemoteMediaClient();
                 if (mRemoteMediaPlayer != null) {
@@ -764,9 +804,22 @@ public class NightDreamActivity extends BillingHelperActivity
             RadioStreamService.isRunning = false;
         } else {
             bottomPanelLayout.setActivePanel(BottomPanelLayout.Panel.WEB_RADIO);
+            bottomPanelLayout.setUseAlarmSwipeGesture(
+                    mySettings.useAlarmSwipeGesture,
+                    mySettings.alarmSwipeMode
+            );
         }
-        sidePanelLeft.setRadioIconActive(panel != BottomPanelLayout.Panel.WEB_RADIO);
+        updateSidePanelIcons();
         nightDreamUI.showAlarmClock();
+    }
+
+    private void updateSidePanelIcons() {
+        if (sidePanelLeft == null || bottomPanelLayout == null) return;
+        boolean isWebRadioActive = bottomPanelLayout.getActivePanel() == BottomPanelLayout.Panel.WEB_RADIO;
+        boolean isTimerActive = bottomPanelLayout.getActivePanel() == BottomPanelLayout.Panel.ALARM_CLOCK
+                && bottomPanelLayout.isPowerNapMode();
+        sidePanelLeft.setRadioIconActive(isWebRadioActive);
+        sidePanelLeft.setTimerIconActive(isTimerActive);
     }
 
     public void onLocationFailure() {
@@ -1058,6 +1111,7 @@ public class NightDreamActivity extends BillingHelperActivity
             String action = intent.getAction();
             Log.i(TAG, "action -> " + action);
             if (Intent.ACTION_POWER_DISCONNECTED.equals(action)) {
+                AppEventBus.publish(new OnPowerConnectionChanged(false));
                 scheduleShutdown();
                 nightDreamUI.onPowerDisconnected();
                 if (
@@ -1072,6 +1126,7 @@ public class NightDreamActivity extends BillingHelperActivity
                     }
                 }
             } else if (Intent.ACTION_POWER_CONNECTED.equals(action)) {
+                AppEventBus.publish(new OnPowerConnectionChanged(true));
                 scheduleShutdown();
                 handler.removeCallbacks(finishApp);
                 nightDreamUI.onPowerConnected();

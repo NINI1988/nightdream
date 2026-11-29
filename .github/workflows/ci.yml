@@ -1,4 +1,4 @@
-name: Android CI
+name: NINI - APK Build (noGms)
 
 on:
   push:
@@ -36,6 +36,20 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
+      - name: Restore shared debug signing key
+        if: github.event_name != 'pull_request'
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.NIGHTDREAM_DEBUG_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Set the NIGHTDREAM_DEBUG_KEYSTORE_BASE64 repository secret."
+            exit 1
+          fi
+          umask 077
+          mkdir -p "$HOME/.android"
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+
       - name: Run Unit Tests (noGmsDebug)
         run: ./gradlew testNoGmsDebugUnitTest --info
 
@@ -47,13 +61,18 @@ jobs:
           path: app/build/reports/tests/testNoGmsDebugUnitTest/
 
       - name: Build APK (noGmsRelease)
+        if: github.event_name != 'pull_request'
         run: ./gradlew assembleNoGmsRelease
+
+      - name: Remove signing key
+        if: always() && github.event_name != 'pull_request'
+        run: rm -f "$HOME/.android/debug.keystore"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
-        if: success()
+        if: success() && github.event_name != 'pull_request'
         with:
-          name: nightdream-noGms-release
+          name: nightdream-nini-release
           path: app/build/outputs/apk/noGms/release/*.apk
           retention-days: 14
 

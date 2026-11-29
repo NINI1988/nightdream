@@ -1,2 +1,3 @@
 <dream xmlns:android="http://schemas.android.com/apk/res/android"
-    android:settingsActivity="com.firebirdberlin.nightdream/.PreferencesActivity" />
+    android:settingsActivity=
+        "io.github.nini1988.nightdream.noGms/com.firebirdberlin.nightdream.PreferencesActivity" />

@@ -98,6 +98,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
     protected static final int NOTIFY_ID = 1337;
     private static final String TAG = RadioStreamService.class.getSimpleName();
+    private static final long ALARM_PLAYBACK_TIMEOUT_MILLIS = 30000L;
     private static final String ACTION_START = "start";
     private static final String ACTION_START_STREAM = "start stream";
     private static final String ACTION_STOP = "stop";
@@ -128,6 +129,17 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     private boolean playlistFadeInStarted;
     private Settings settings = null;
     private SimpleTime alarmTime = null;
+    private boolean fallbackRequested;
+    private boolean alarmPlaybackTimeoutPending;
+    private boolean destroyed;
+    private final Runnable alarmPlaybackTimeout = () -> {
+        alarmPlaybackTimeoutPending = false;
+        if (alarmIsRunning && streamingMode == StreamingMode.ALARM
+                && (exoPlayer == null || !exoPlayer.isPlaying())) {
+            Log.w(TAG, "Radio alarm playback timed out; using local alarm");
+            startFallbackAlarm();
+        }
+    };
     private float currentVolume = 0.f;
     private final VolumeControl.FadeInState fadeInState = new VolumeControl.FadeInState();
     private int currentStreamVolume = -1;
@@ -173,6 +185,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         Log.d(TAG, "start()");
         if (!Utility.hasNetworkConnection(context)) {
             Toast.makeText(context, R.string.message_no_data_connection, Toast.LENGTH_SHORT).show();
+            AlarmService.startAlarm(context, alarmTime);
             return;
         }
 
@@ -278,6 +291,10 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     }
 
     public static void stop(Context context) {
+        if (mRadioStreamService != null) {
+            mRadioStreamService.fallbackRequested = false;
+            mRadioStreamService.cancelAlarmPlaybackTimeout();
+        }
         manualRadioStartRequestId++;
         setConnectionState(-1, -1);
         AlarmWifiService.restoreAfterManualRadio(context);
@@ -394,19 +411,19 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         this.intent = intent;
         String action = intent.getAction();
 
-        alarmTime = null;
         Bundle extras = intent.getExtras();
         if (action != null) {
             switch (action) {
                 case ACTION_START:
                     if (extras != null) {
                         fadeInState.reset();
+                        fallbackRequested = false;
                         alarmIsRunning = true;
                         streamingMode = StreamingMode.ALARM;
                         alarmTime = new SimpleTime(extras);
                         setAlarmVolume(settings.alarmVolume, settings.radioStreamMusicIsAllowedForAlarms);
 
-                        maxVolumePercent = settings.getAlarmMaxVolumePercent();
+                        maxVolumePercent = Math.max(1, settings.getAlarmMaxVolumePercent());
                         fadeInDelay = settings.alarmFadeInDurationSeconds * 1000L / maxVolumePercent;
 
                         radioStationIndex = alarmTime.radioStationIndex;
@@ -419,6 +436,9 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                 case ACTION_START_STREAM:
                     if (extras != null) {
                         manualRadioWifiRequestId = manualRadioStartRequestId;
+                        fallbackRequested = false;
+                        cancelAlarmPlaybackTimeout();
+                        alarmIsRunning = false;
                         fadeInState.reset();
                         alarmTime = new SimpleTime(extras);
                         radioStationIndex = intent.getIntExtra(EXTRA_RADIO_STATION_INDEX, -1);
@@ -443,6 +463,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                     if (streamingMode == StreamingMode.ALARM) {
                         streamingMode = StreamingMode.RADIO;
                         alarmIsRunning = false;
+                        cancelAlarmPlaybackTimeout();
                         currentStreamType = AudioManager.STREAM_MUSIC;
                         restoreAlarmVolume();
                         handler.removeCallbacks(timeout);
@@ -533,6 +554,8 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             resolveStreamUrlTask.cancel(true);
         }
 
+        cancelAlarmPlaybackTimeout();
+        scheduleAlarmPlaybackTimeout();
         streamURL = "";
         iconRadio = BitmapFactory.decodeResource(getResources(), R.drawable.ic_radio);
 
@@ -558,6 +581,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
     @Override
     public void onPlaylistRequestFinished(PlaylistInfo result) {
+        if (destroyed || fallbackRequested) return;
         if (result != null && result.valid) {
             statusCheckTask = new HttpStatusCheckTask(this);
             statusCheckTask.execute(result.streamUrl);
@@ -575,6 +599,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
     @Override
     public void onStatusCheckFinished(HttpStatusCheckTask.HttpStatusCheckResult checkResult) {
+        if (destroyed || fallbackRequested) return;
         if (checkResult != null && checkResult.isSuccess()) {
             streamURL = checkResult.url;
             playStream();
@@ -593,6 +618,12 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     @Override
     public void onDestroy() {
         Log.d(TAG, "onDestroy() called.");
+        destroyed = true;
+        boolean startLocalAlarm = fallbackRequested;
+        SimpleTime localAlarmTime = alarmTime;
+        fallbackRequested = false;
+        cancelAlarmPlaybackTimeout();
+        boolean wasAlarm = streamingMode == StreamingMode.ALARM;
         boolean wasManualRadio = streamingMode == StreamingMode.RADIO;
         AppEventBus.removeListener(eventListener);
         sleepTimeInMillis = 0L;
@@ -630,11 +661,19 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             setConnectionState(-1, failedStationIndex);
             AlarmWifiService.restoreAfterManualRadio(this);
         }
+        if (wasAlarm) {
+            AlarmWifiService.restoreAfterAlarm(this);
+        }
         AppEventBus.publish(new OnRadioStreamStopped());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             stopForeground(Service.STOP_FOREGROUND_DETACH);
         } else {
             stopForeground(Service.STOP_FOREGROUND_DETACH);
+        }
+        // Both services use the same notification ID. Finish radio cleanup first so it
+        // cannot remove the local alarm notification or restore its volume afterwards.
+        if (startLocalAlarm) {
+            AlarmService.startAlarm(this, localAlarmTime);
         }
     }
 
@@ -656,6 +695,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     }
 
     private void restoreAlarmVolume() {
+        if (currentStreamVolume < 0) return;
         AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         if (audioManager == null) {
             return;
@@ -664,8 +704,31 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     }
 
     void startFallbackAlarm() {
-        AlarmService.startAlarm(this, alarmTime);
+        if (destroyed || fallbackRequested || !alarmIsRunning) return;
+        fallbackRequested = true;
         alarmIsRunning = false;
+        cancelAlarmPlaybackTimeout();
+        stopSelf();
+    }
+
+    private void scheduleAlarmPlaybackTimeout() {
+        if (destroyed || fallbackRequested || !alarmIsRunning
+                || streamingMode != StreamingMode.ALARM || alarmPlaybackTimeoutPending) return;
+        alarmPlaybackTimeoutPending = true;
+        handler.postDelayed(alarmPlaybackTimeout, ALARM_PLAYBACK_TIMEOUT_MILLIS);
+    }
+
+    private void cancelAlarmPlaybackTimeout() {
+        handler.removeCallbacks(alarmPlaybackTimeout);
+        alarmPlaybackTimeoutPending = false;
+    }
+
+    private void handlePlaybackActivity(boolean isPlaying) {
+        if (isPlaying) {
+            cancelAlarmPlaybackTimeout();
+        } else {
+            scheduleAlarmPlaybackTimeout();
+        }
     }
 
     private void playStream() {
@@ -702,6 +765,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                 @Override
                 public void onIsPlayingChanged(boolean isPlaying) {
                     Log.d(TAG, "onIsPlayingChanged() isPlaying: " + isPlaying);
+                    handlePlaybackActivity(isPlaying);
 
                     if (isPlaying) {
                         Log.d(TAG, "onIsPlayingChanged: Play");
@@ -762,6 +826,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
     private void handleStateChange(int state) {
 
+        if (destroyed || fallbackRequested) return;
         Log.d(TAG, "state:" + state);
         switch (state) {
             case ExoPlayer.STATE_READY:
@@ -796,9 +861,11 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                 }
                 if (playlistPlayback == null || playlistPlayback.isPlayingLiveRadio()) {
                     reportConnectionFailure();
+                    startFallbackAlarm();
                 }
                 break;
             case Player.STATE_BUFFERING:
+                scheduleAlarmPlaybackTimeout();
                 if (streamingMode == StreamingMode.RADIO
                         && manualRadioWifiRequestId == manualRadioStartRequestId) {
                     setConnectionState(radioStationIndex, -1);

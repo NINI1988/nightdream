@@ -49,11 +49,12 @@ public class AlarmHandlerService extends BroadcastReceiver {
 
 
     public static boolean alarmIsRunning() {
-        return (AlarmService.isRunning
+        return (AlarmWifiService.isWaitingForAlarmNetwork() || AlarmService.isRunning
                 || RadioStreamService.streamingMode == RadioStreamService.StreamingMode.ALARM);
     }
 
     public static void start(Context context) {
+        AlarmWifiService.cancelAlarmNetworkWait();
         Settings settings = new Settings(context);
         SimpleTime alarmTime = getCurrentlyActiveAlarm();
         PurchaseManager purchaseManager = PurchaseManager.getInstance(context);
@@ -72,7 +73,7 @@ public class AlarmHandlerService extends BroadcastReceiver {
         Log.d(TAG, "radioStationIndex: " + radioStationIndex);
         if (radioStationIndex > -1 && settings.radioStreamActivateWiFi
                 && !hasNetworkConnection) {
-            AlarmWifiService.runWhenNetworkAvailable(
+            AlarmWifiService.runWhenAlarmNetworkAvailable(
                     context,
                     () -> RadioStreamService.start(context, alarmTime),
                     () -> AlarmService.startAlarm(context, alarmTime)
@@ -111,6 +112,7 @@ public class AlarmHandlerService extends BroadcastReceiver {
     }
 
     public static void cancel(Context context) {
+        AlarmWifiService.cancelAlarmNetworkWait();
         WakeUpReceiver.cancelAlarm(context);
     }
 

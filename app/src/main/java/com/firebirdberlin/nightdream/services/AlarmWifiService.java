@@ -30,6 +30,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
+import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 
 import com.firebirdberlin.nightdream.Config;
@@ -46,19 +47,36 @@ public class AlarmWifiService extends JobService {
     private static final int MAX_NETWORK_CHECK_ATTEMPTS = 120;
     private static final long WIFI_SHUTDOWN_DELAY_MILLIS = 30000L;
     private static final Object WIFI_LOCK = new Object();
+    private static NetworkWait alarmNetworkWait;
 
     public static void runWhenNetworkAvailable(
             @NonNull Context context,
             @NonNull Runnable onNetworkAvailable,
             @NonNull Runnable onTimeout) {
-        Handler handler = new Handler(Looper.getMainLooper());
-        waitForNetwork(
-                context.getApplicationContext(),
-                handler,
-                onNetworkAvailable,
-                onTimeout,
-                0
-        );
+        new NetworkWait(context, onNetworkAvailable, onTimeout).run();
+    }
+
+    @MainThread
+    public static void runWhenAlarmNetworkAvailable(
+            @NonNull Context context,
+            @NonNull Runnable onNetworkAvailable,
+            @NonNull Runnable onTimeout) {
+        cancelAlarmNetworkWait();
+        alarmNetworkWait = new NetworkWait(context, onNetworkAvailable, onTimeout);
+        alarmNetworkWait.run();
+    }
+
+    @MainThread
+    public static void cancelAlarmNetworkWait() {
+        if (alarmNetworkWait != null) {
+            alarmNetworkWait.handler.removeCallbacks(alarmNetworkWait);
+            alarmNetworkWait = null;
+        }
+    }
+
+    @MainThread
+    public static boolean isWaitingForAlarmNetwork() {
+        return alarmNetworkWait != null;
     }
 
     public static void runWhenManualRadioNetworkAvailable(
@@ -73,30 +91,36 @@ public class AlarmWifiService extends JobService {
         }
     }
 
-    private static void waitForNetwork(
-            Context context,
-            Handler handler,
-            Runnable onNetworkAvailable,
-            Runnable onTimeout,
-            int attempt) {
-        if (Utility.hasNetworkConnection(context)) {
-            onNetworkAvailable.run();
-            return;
+    private static final class NetworkWait implements Runnable {
+        private final Context context;
+        private final Handler handler = new Handler(Looper.getMainLooper());
+        private final Runnable onNetworkAvailable;
+        private final Runnable onTimeout;
+        private int attempt;
+
+        NetworkWait(Context context, Runnable onNetworkAvailable, Runnable onTimeout) {
+            this.context = context.getApplicationContext();
+            this.onNetworkAvailable = onNetworkAvailable;
+            this.onTimeout = onTimeout;
         }
-        if (attempt >= MAX_NETWORK_CHECK_ATTEMPTS) {
-            onTimeout.run();
-            return;
+
+        @Override
+        public void run() {
+            boolean available = Utility.hasNetworkConnection(context);
+            if (available || attempt >= MAX_NETWORK_CHECK_ATTEMPTS) {
+                if (alarmNetworkWait == this) {
+                    alarmNetworkWait = null;
+                }
+                if (available) {
+                    onNetworkAvailable.run();
+                } else {
+                    onTimeout.run();
+                }
+                return;
+            }
+            attempt++;
+            handler.postDelayed(this, NETWORK_CHECK_INTERVAL_MILLIS);
         }
-        handler.postDelayed(
-                () -> waitForNetwork(
-                        context,
-                        handler,
-                        onNetworkAvailable,
-                        onTimeout,
-                        attempt + 1
-                ),
-                NETWORK_CHECK_INTERVAL_MILLIS
-        );
     }
 
     public static boolean prepareForManualRadio(Context context) {

@@ -79,6 +79,9 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-project.txt'
         }
         debug {
+            if (providers.gradleProperty('isolatedAlarmTests').getOrElse('false').toBoolean()) {
+                applicationIdSuffix '.alarmtests'
+            }
             enableUnitTestCoverage true
             proguardFiles 'proguard-project.txt'
         }
@@ -148,6 +151,8 @@ dependencies {
     // Testing Libraries
     testImplementation 'junit:junit:4.13.2'
     testNoGmsImplementation 'org.robolectric:robolectric:4.17'
+    androidTestImplementation 'androidx.test:runner:1.7.0'
+    androidTestImplementation 'junit:junit:4.13.2'
 }
 
 tasks.withType(JavaCompile).configureEach {

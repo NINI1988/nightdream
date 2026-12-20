@@ -18,8 +18,11 @@
 
 package com.firebirdberlin.nightdream.ui;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.util.LruCache;
+
+import androidx.annotation.NonNull;
 
 import com.android.volley.RequestQueue;
 import com.android.volley.toolbox.ImageLoader;
@@ -31,8 +34,8 @@ public class VolleySingleton {
     private final RequestQueue mRequestQueue;
     private final ImageLoader mImageLoader;
 
-    private VolleySingleton() {
-        this.mRequestQueue = Volley.newRequestQueue(com.firebirdberlin.nightdream.NightDreamActivity.getAppContext());
+    private VolleySingleton(Context context) {
+        this.mRequestQueue = Volley.newRequestQueue(context.getApplicationContext());
         this.mImageLoader = new ImageLoader(this.mRequestQueue, new ImageLoader.ImageCache() {
             private final LruCache<String, Bitmap> mCache = new LruCache<String, Bitmap>(30);
 
@@ -46,9 +49,10 @@ public class VolleySingleton {
         });
     }
 
-    public static VolleySingleton getInstance() {
+    @NonNull
+    public static synchronized VolleySingleton getInstance(@NonNull Context context) {
         if (mInstance == null) {
-            mInstance = new VolleySingleton();
+            mInstance = new VolleySingleton(context);
         }
         return mInstance;
     }

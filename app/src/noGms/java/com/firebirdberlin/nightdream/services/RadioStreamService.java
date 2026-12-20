@@ -36,7 +36,6 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.util.Log;
-import android.util.LruCache;
 import android.util.Patterns;
 import android.view.KeyEvent;
 import android.webkit.URLUtil;
@@ -60,16 +59,15 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaStyleNotificationHelper;
 
-import com.android.volley.RequestQueue;
 import com.android.volley.VolleyError;
 import com.android.volley.toolbox.ImageLoader;
-import com.android.volley.toolbox.Volley;
 import com.firebirdberlin.nightdream.Config;
 import com.firebirdberlin.nightdream.HttpStatusCheckTask;
 import com.firebirdberlin.nightdream.NightDreamActivity;
 import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
+import com.firebirdberlin.nightdream.ui.VolleySingleton;
 import com.firebirdberlin.nightdream.VolumeControl;
 import com.firebirdberlin.nightdream.events.AppEventBus;
 import com.firebirdberlin.nightdream.events.OnRadioConnectionChanged;
@@ -182,6 +180,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     };
     private MediaMetadata mediaMetaData = null;
     private Bitmap iconRadio;
+    private ImageLoader.ImageContainer faviconRequest;
 
     public static void start(Context context, SimpleTime alarmTime) {
         Log.d(TAG, "start()");
@@ -501,52 +500,37 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     }
 
     private void loadRadioFavIcon() {
-        RequestQueue requestQueue;
-        ImageLoader imageLoader;
+        String faviconUrl = radioStation.favIcon;
+        if (!URLUtil.isValidUrl(faviconUrl) || !Patterns.WEB_URL.matcher(faviconUrl).matches()) {
+            return;
+        }
 
-        Log.d(TAG, "loadRadioFavIcon() favIcon: " + radioStation.favIcon);
-        Log.d(TAG, "loadRadioFavIcon() URLUtil: " + URLUtil.isValidUrl(radioStation.favIcon));
-        Log.d(TAG, "loadRadioFavIcon() WEB_URL: " + Patterns.WEB_URL.matcher(radioStation.favIcon).matches());
-
-        if (
-                URLUtil.isValidUrl(radioStation.favIcon)
-                        && Patterns.WEB_URL.matcher(radioStation.favIcon).matches()
-        ) {
-
-            requestQueue = Volley.newRequestQueue(this);
-            imageLoader = new ImageLoader(requestQueue, new ImageLoader.ImageCache() {
-
-                private final LruCache<String, Bitmap> lruCache = new LruCache<>(10);
-
-                public Bitmap getBitmap(String url) {
-                    return lruCache.get(url);
+        ImageLoader imageLoader = VolleySingleton.getInstance(this).getImageLoader();
+        faviconRequest = imageLoader.get(faviconUrl, new ImageLoader.ImageListener() {
+            @Override
+            public void onResponse(ImageLoader.ImageContainer imageContainer, boolean isImmediate) {
+                Bitmap bitmap = imageContainer.getBitmap();
+                if (bitmap != null) {
+                    iconRadio = bitmap;
                 }
+            }
 
-                @Override
-                public void putBitmap(String url, Bitmap bitmap) {
-                    lruCache.put(url, bitmap);
-                }
-            });
+            @Override
+            public void onErrorResponse(VolleyError error) {
+                Log.e(TAG, "Failed to load radio favicon", error);
+            }
+        });
+    }
 
-            imageLoader.get(radioStation.favIcon, new ImageLoader.ImageListener() {
-                @Override
-                public void onResponse(ImageLoader.ImageContainer imageContainer, boolean b) {
-                    iconRadio = imageContainer.getBitmap();
-                }
-
-                @Override
-                public void onErrorResponse(VolleyError volleyError) {
-                    if (volleyError.getMessage() != null) {
-                        Log.e(TAG, volleyError.getMessage());
-                    } else {
-                        Log.e(TAG, "volleyError.getMessage() = null");
-                    }
-                }
-            });
+    private void cancelFaviconRequest() {
+        if (faviconRequest != null) {
+            faviconRequest.cancelRequest();
+            faviconRequest = null;
         }
     }
 
     private void checkStreamAndStart(int radioStationIndex) {
+        cancelFaviconRequest();
         Log.i(TAG, "checkStreamAndStart radioStationIndex=" + radioStationIndex);
 
         if (playlistPlayback != null) {
@@ -654,6 +638,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
     @Override
     public void onDestroy() {
+        cancelFaviconRequest();
         Log.d(TAG, "onDestroy() called.");
         destroyed = true;
         boolean startLocalAlarm = fallbackRequested;

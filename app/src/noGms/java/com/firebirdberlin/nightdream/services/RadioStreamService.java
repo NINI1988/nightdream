@@ -36,7 +36,6 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.util.Log;
-import android.util.LruCache;
 import android.util.Patterns;
 import android.view.KeyEvent;
 import android.webkit.URLUtil;
@@ -60,16 +59,15 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaStyleNotificationHelper;
 
-import com.android.volley.RequestQueue;
 import com.android.volley.VolleyError;
 import com.android.volley.toolbox.ImageLoader;
-import com.android.volley.toolbox.Volley;
 import com.firebirdberlin.nightdream.Config;
 import com.firebirdberlin.nightdream.HttpStatusCheckTask;
 import com.firebirdberlin.nightdream.NightDreamActivity;
 import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
+import com.firebirdberlin.nightdream.ui.VolleySingleton;
 import com.firebirdberlin.nightdream.VolumeControl;
 import com.firebirdberlin.nightdream.events.AppEventBus;
 import com.firebirdberlin.nightdream.events.OnRadioConnectionChanged;
@@ -132,6 +130,8 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     private boolean fallbackRequested;
     private boolean alarmPlaybackTimeoutPending;
     private boolean destroyed;
+    private AlarmWifiService.WifiToken wifiToken;
+    private AlarmWifiService.NetworkWait playbackNetworkWait;
     private final Runnable alarmPlaybackTimeout = () -> {
         alarmPlaybackTimeoutPending = false;
         if (alarmIsRunning && streamingMode == StreamingMode.ALARM
@@ -180,6 +180,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     };
     private MediaMetadata mediaMetaData = null;
     private Bitmap iconRadio;
+    private ImageLoader.ImageContainer faviconRequest;
 
     public static void start(Context context, SimpleTime alarmTime) {
         Log.d(TAG, "start()");
@@ -294,6 +295,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         if (mRadioStreamService != null) {
             mRadioStreamService.fallbackRequested = false;
             mRadioStreamService.cancelAlarmPlaybackTimeout();
+            mRadioStreamService.cancelPlaybackNetworkWait();
         }
         manualRadioStartRequestId++;
         setConnectionState(-1, -1);
@@ -416,6 +418,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             switch (action) {
                 case ACTION_START:
                     if (extras != null) {
+                        wifiToken = AlarmWifiService.takeAlarmToken(this, wifiToken);
                         fadeInState.reset();
                         fallbackRequested = false;
                         alarmIsRunning = true;
@@ -427,7 +430,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                         fadeInDelay = settings.alarmFadeInDurationSeconds * 1000L / maxVolumePercent;
 
                         radioStationIndex = alarmTime.radioStationIndex;
-                        checkStreamAndStart(radioStationIndex);
+                        startWhenNetworkAvailable(radioStationIndex);
                         // stop the alarm automatically after playing for two hours
                         handler.postDelayed(timeout, 60000 * 120);
                         NightDreamActivity.start(this);
@@ -435,6 +438,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                     break;
                 case ACTION_START_STREAM:
                     if (extras != null) {
+                        wifiToken = AlarmWifiService.takeManualRadioToken(this, wifiToken);
                         manualRadioWifiRequestId = manualRadioStartRequestId;
                         fallbackRequested = false;
                         cancelAlarmPlaybackTimeout();
@@ -452,7 +456,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                             ContextCompat.registerReceiver(this, myNoisyAudioStreamReceiver, myNoisyAudioStreamIntentFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
                         }
 
-                        checkStreamAndStart(radioStationIndex);
+                        startWhenNetworkAvailable(radioStationIndex);
                     }
                     break;
                 case ACTION_STOP:
@@ -461,6 +465,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                     break;
                 case ACTION_SWITCH_TO_RADIO_MODE:
                     if (streamingMode == StreamingMode.ALARM) {
+                        wifiToken = AlarmWifiService.takeManualRadioToken(this, wifiToken);
                         streamingMode = StreamingMode.RADIO;
                         alarmIsRunning = false;
                         cancelAlarmPlaybackTimeout();
@@ -495,52 +500,37 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     }
 
     private void loadRadioFavIcon() {
-        RequestQueue requestQueue;
-        ImageLoader imageLoader;
+        String faviconUrl = radioStation.favIcon;
+        if (!URLUtil.isValidUrl(faviconUrl) || !Patterns.WEB_URL.matcher(faviconUrl).matches()) {
+            return;
+        }
 
-        Log.d(TAG, "loadRadioFavIcon() favIcon: " + radioStation.favIcon);
-        Log.d(TAG, "loadRadioFavIcon() URLUtil: " + URLUtil.isValidUrl(radioStation.favIcon));
-        Log.d(TAG, "loadRadioFavIcon() WEB_URL: " + Patterns.WEB_URL.matcher(radioStation.favIcon).matches());
-
-        if (
-                URLUtil.isValidUrl(radioStation.favIcon)
-                        && Patterns.WEB_URL.matcher(radioStation.favIcon).matches()
-        ) {
-
-            requestQueue = Volley.newRequestQueue(this);
-            imageLoader = new ImageLoader(requestQueue, new ImageLoader.ImageCache() {
-
-                private final LruCache<String, Bitmap> lruCache = new LruCache<>(10);
-
-                public Bitmap getBitmap(String url) {
-                    return lruCache.get(url);
+        ImageLoader imageLoader = VolleySingleton.getInstance(this).getImageLoader();
+        faviconRequest = imageLoader.get(faviconUrl, new ImageLoader.ImageListener() {
+            @Override
+            public void onResponse(ImageLoader.ImageContainer imageContainer, boolean isImmediate) {
+                Bitmap bitmap = imageContainer.getBitmap();
+                if (bitmap != null) {
+                    iconRadio = bitmap;
                 }
+            }
 
-                @Override
-                public void putBitmap(String url, Bitmap bitmap) {
-                    lruCache.put(url, bitmap);
-                }
-            });
+            @Override
+            public void onErrorResponse(VolleyError error) {
+                Log.e(TAG, "Failed to load radio favicon", error);
+            }
+        });
+    }
 
-            imageLoader.get(radioStation.favIcon, new ImageLoader.ImageListener() {
-                @Override
-                public void onResponse(ImageLoader.ImageContainer imageContainer, boolean b) {
-                    iconRadio = imageContainer.getBitmap();
-                }
-
-                @Override
-                public void onErrorResponse(VolleyError volleyError) {
-                    if (volleyError.getMessage() != null) {
-                        Log.e(TAG, volleyError.getMessage());
-                    } else {
-                        Log.e(TAG, "volleyError.getMessage() = null");
-                    }
-                }
-            });
+    private void cancelFaviconRequest() {
+        if (faviconRequest != null) {
+            faviconRequest.cancelRequest();
+            faviconRequest = null;
         }
     }
 
     private void checkStreamAndStart(int radioStationIndex) {
+        cancelFaviconRequest();
         Log.i(TAG, "checkStreamAndStart radioStationIndex=" + radioStationIndex);
 
         if (playlistPlayback != null) {
@@ -576,6 +566,37 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         } else {
             statusCheckTask = new HttpStatusCheckTask(this);
             statusCheckTask.execute(streamURL);
+        }
+    }
+
+    private void startWhenNetworkAvailable(int stationIndex) {
+        cancelPlaybackNetworkWait();
+        if (!settings.radioStreamActivateWiFi || Utility.hasNetworkConnection(this)) {
+            checkStreamAndStart(stationIndex);
+            return;
+        }
+        playbackNetworkWait = new AlarmWifiService.NetworkWait(this, () -> {
+            playbackNetworkWait = null;
+            if (!destroyed) {
+                checkStreamAndStart(stationIndex);
+            }
+        }, () -> {
+            playbackNetworkWait = null;
+            if (destroyed) return;
+            if (alarmIsRunning) {
+                startFallbackAlarm();
+            } else {
+                reportConnectionFailure();
+                stopSelf();
+            }
+        });
+        playbackNetworkWait.run();
+    }
+
+    private void cancelPlaybackNetworkWait() {
+        if (playbackNetworkWait != null) {
+            playbackNetworkWait.cancel();
+            playbackNetworkWait = null;
         }
     }
 
@@ -617,6 +638,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
     @Override
     public void onDestroy() {
+        cancelFaviconRequest();
         Log.d(TAG, "onDestroy() called.");
         destroyed = true;
         boolean startLocalAlarm = fallbackRequested;
@@ -625,6 +647,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         cancelAlarmPlaybackTimeout();
         boolean wasAlarm = streamingMode == StreamingMode.ALARM;
         boolean wasManualRadio = streamingMode == StreamingMode.RADIO;
+        cancelPlaybackNetworkWait();
         AppEventBus.removeListener(eventListener);
         sleepTimeInMillis = 0L;
 
@@ -656,12 +679,20 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         radioStation = null;
         streamingMode = StreamingMode.INACTIVE;
 
-        // A newer start may already own WiFi before this stopped service is destroyed.
+        if (startLocalAlarm) {
+            AlarmWifiService.prepareForAlarm(this);
+        }
+        AlarmWifiService.releaseWifiToken(this, wifiToken);
+        boolean hadToken = wifiToken != null;
+        wifiToken = null;
+        // Legacy callers may have prepared WiFi without delivering a start command yet.
         if (wasManualRadio && manualRadioWifiRequestId == manualRadioStartRequestId) {
             setConnectionState(-1, failedStationIndex);
-            AlarmWifiService.restoreAfterManualRadio(this);
+            if (!hadToken) {
+                AlarmWifiService.restoreAfterManualRadio(this);
+            }
         }
-        if (wasAlarm) {
+        if (wasAlarm && !hadToken && !startLocalAlarm) {
             AlarmWifiService.restoreAfterAlarm(this);
         }
         AppEventBus.publish(new OnRadioStreamStopped());

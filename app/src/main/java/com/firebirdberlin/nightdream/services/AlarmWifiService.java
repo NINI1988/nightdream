@@ -28,26 +28,41 @@ import android.content.SharedPreferences;
 import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PersistableBundle;
 import android.util.Log;
 
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.firebirdberlin.nightdream.Config;
 import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
 import com.firebirdberlin.nightdream.models.SimpleTime;
 
+import java.util.HashSet;
+import java.util.Set;
+
 public class AlarmWifiService extends JobService {
     private static final String TAG = AlarmWifiService.class.getSimpleName();
     private static final String PREF_MANUAL_RADIO_ACTIVE = "manualRadioWifiActive";
     private static final String PREF_ALARM_ACTIVE = "alarmWifiActive";
     private static final String PREF_WIFI_WAS_ENABLED = "wifiWasEnabledBeforeRadioUse";
+    private static final String PREF_SCHEDULED_ALARM = "wifiScheduledRadioAlarm";
+    private static final String PREF_PREPARATION_UNTIL = "wifiAlarmPreparationUntil";
+    private static final String EXTRA_ALARM_TIME = "alarmTimeMillis";
     private static final long NETWORK_CHECK_INTERVAL_MILLIS = 500L;
     private static final int MAX_NETWORK_CHECK_ATTEMPTS = 120;
     private static final long WIFI_SHUTDOWN_DELAY_MILLIS = 30000L;
     private static final Object WIFI_LOCK = new Object();
+    // Playback ownership belongs to this process; only scheduled preparation is persistent.
+    private static final Set<WifiToken> activeTokens = new HashSet<>();
+    private static WifiToken pendingManualRadio;
+    private static WifiToken pendingAlarm;
     private static NetworkWait alarmNetworkWait;
+
+    static final class WifiToken {
+    }
 
     public static void runWhenNetworkAvailable(
             @NonNull Context context,
@@ -69,7 +84,7 @@ public class AlarmWifiService extends JobService {
     @MainThread
     public static void cancelAlarmNetworkWait() {
         if (alarmNetworkWait != null) {
-            alarmNetworkWait.handler.removeCallbacks(alarmNetworkWait);
+            alarmNetworkWait.cancel();
             alarmNetworkWait = null;
         }
     }
@@ -91,12 +106,13 @@ public class AlarmWifiService extends JobService {
         }
     }
 
-    private static final class NetworkWait implements Runnable {
+    static final class NetworkWait implements Runnable {
         private final Context context;
         private final Handler handler = new Handler(Looper.getMainLooper());
         private final Runnable onNetworkAvailable;
         private final Runnable onTimeout;
         private int attempt;
+        private boolean cancelled;
 
         NetworkWait(Context context, Runnable onNetworkAvailable, Runnable onTimeout) {
             this.context = context.getApplicationContext();
@@ -106,6 +122,7 @@ public class AlarmWifiService extends JobService {
 
         @Override
         public void run() {
+            if (cancelled) return;
             boolean available = Utility.hasNetworkConnection(context);
             if (available || attempt >= MAX_NETWORK_CHECK_ATTEMPTS) {
                 if (alarmNetworkWait == this) {
@@ -121,56 +138,104 @@ public class AlarmWifiService extends JobService {
             attempt++;
             handler.postDelayed(this, NETWORK_CHECK_INTERVAL_MILLIS);
         }
+
+        void cancel() {
+            cancelled = true;
+            handler.removeCallbacks(this);
+        }
     }
 
     public static boolean prepareForManualRadio(Context context) {
-        Settings settings = new Settings(context);
-        if (!settings.radioStreamActivateWiFi) {
-            return false;
-        }
-
-        return acquireWifi(context, PREF_MANUAL_RADIO_ACTIVE);
+        return acquirePendingWifi(context, false);
     }
 
     public static void prepareForAlarm(Context context) {
-        Settings settings = new Settings(context);
-        if (settings.radioStreamActivateWiFi) {
-            acquireWifi(context, PREF_ALARM_ACTIVE);
-        }
+        acquirePendingWifi(context, true);
     }
 
     public static void transferAlarmToManualRadio(Context context) {
-        Settings settings = new Settings(context);
-        if (settings.radioStreamActivateWiFi) {
-            acquireWifi(context, PREF_MANUAL_RADIO_ACTIVE);
+        acquirePendingWifi(context, false);
+    }
+
+    private static boolean acquirePendingWifi(Context context, boolean alarm) {
+        synchronized (WIFI_LOCK) {
+            if (!new Settings(context).radioStreamActivateWiFi) return false;
+            if (alarm) {
+                if (pendingAlarm == null) {
+                    pendingAlarm = newToken();
+                }
+                preferences(context).edit().remove(PREF_PREPARATION_UNTIL).apply();
+            } else if (pendingManualRadio == null) {
+                pendingManualRadio = newToken();
+            }
+            return enableWifiForUse(context);
         }
     }
 
-    private static boolean acquireWifi(Context context, String ownerKey) {
+    @Nullable
+    static WifiToken takeManualRadioToken(@NonNull Context context, @Nullable WifiToken previous) {
+        return takeToken(context, previous, false);
+    }
+
+    @Nullable
+    static WifiToken takeAlarmToken(@NonNull Context context, @Nullable WifiToken previous) {
+        return takeToken(context, previous, true);
+    }
+
+    private static WifiToken takeToken(Context context, WifiToken previous, boolean alarm) {
         synchronized (WIFI_LOCK) {
-            Context appContext = context.getApplicationContext();
-            SharedPreferences preferences = appContext.getSharedPreferences(Settings.PREFS_KEY, 0);
-            cancelShutdownJob(appContext);
-
-            boolean alreadyInUse = preferences.getBoolean(PREF_MANUAL_RADIO_ACTIVE, false)
-                    || preferences.getBoolean(PREF_ALARM_ACTIVE, false);
-            WifiManager wifiManager = (WifiManager) appContext.getSystemService(Context.WIFI_SERVICE);
-            if (!alreadyInUse && !preferences.contains(PREF_WIFI_WAS_ENABLED)) {
-                boolean wifiWasEnabled = wifiManager != null && wifiManager.isWifiEnabled();
-                preferences.edit().putBoolean(PREF_WIFI_WAS_ENABLED, wifiWasEnabled).apply();
+            WifiToken token = alarm ? pendingAlarm : pendingManualRadio;
+            if (!new Settings(context).radioStreamActivateWiFi) {
+                releaseWifiToken(context, token);
+                return previous;
             }
-            preferences.edit().putBoolean(ownerKey, true).apply();
-
-            if (wifiManager == null || wifiManager.isWifiEnabled()) {
-                return false;
+            if (alarm) {
+                pendingAlarm = null;
+                preferences(context).edit().remove(PREF_PREPARATION_UNTIL).apply();
+            } else {
+                pendingManualRadio = null;
             }
-            setWifiEnabled(appContext, true);
-            return true;
+            if (token == null) {
+                token = activeTokens.contains(previous) ? previous : newToken();
+            }
+            enableWifiForUse(context);
+            if (previous != token) {
+                releaseWifiToken(context, previous);
+            }
+            return token;
         }
+    }
+
+    private static WifiToken newToken() {
+        WifiToken token = new WifiToken();
+        activeTokens.add(token);
+        return token;
+    }
+
+    private static SharedPreferences preferences(Context context) {
+        return context.getSharedPreferences(Settings.PREFS_KEY, 0);
+    }
+
+    private static boolean enableWifiForUse(Context context) {
+        Context appContext = context.getApplicationContext();
+        cancelShutdownJob(appContext);
+        WifiManager wifi = (WifiManager) appContext.getSystemService(Context.WIFI_SERVICE);
+        SharedPreferences preferences = preferences(appContext);
+        SharedPreferences.Editor editor = preferences.edit()
+                .remove(PREF_MANUAL_RADIO_ACTIVE).remove(PREF_ALARM_ACTIVE);
+        if (!preferences.contains(PREF_WIFI_WAS_ENABLED)) {
+            editor.putBoolean(PREF_WIFI_WAS_ENABLED, wifi != null && wifi.isWifiEnabled());
+        }
+        editor.apply();
+        if (wifi == null || wifi.isWifiEnabled()) return false;
+        setWifiEnabled(appContext, true);
+        return true;
     }
 
     public static void restoreAfterManualRadio(Context context) {
-        releaseWifi(context, PREF_MANUAL_RADIO_ACTIVE);
+        synchronized (WIFI_LOCK) {
+            releaseWifiToken(context, pendingManualRadio);
+        }
     }
 
     public static void scheduleJob(Context context, SimpleTime nextAlarmTime) {
@@ -184,6 +249,18 @@ public class AlarmWifiService extends JobService {
         JobInfo.Builder builder = new JobInfo.Builder(Config.JOB_ID_ALARM_WIFI, serviceComponent);
         builder.setPersisted(true);
         builder.setRequiresCharging(false);
+        long alarmTime = nextAlarmTime.getMillis();
+        PersistableBundle extras = new PersistableBundle();
+        extras.putLong(EXTRA_ALARM_TIME, alarmTime);
+        builder.setExtras(extras);
+        synchronized (WIFI_LOCK) {
+            SharedPreferences preferences = preferences(context);
+            if (preferences.getLong(PREF_PREPARATION_UNTIL, 0L) != alarmTime) {
+                preferences.edit().remove(PREF_PREPARATION_UNTIL).apply();
+            }
+            preferences.edit().putLong(PREF_SCHEDULED_ALARM, alarmTime).apply();
+            scheduleShutdownIfUnused(context);
+        }
 
         long fiveMinutes = 5L * 60L * 1000L;
         long delay = Math.max(0L, nextAlarmTime.getMillis() - fiveMinutes - System.currentTimeMillis());
@@ -198,7 +275,7 @@ public class AlarmWifiService extends JobService {
 
     public static void cancelJob(Context context) {
         cancelScheduledActivation(context);
-        releaseWifi(context, PREF_ALARM_ACTIVE);
+        restoreAfterAlarm(context);
     }
 
     public static void cancelScheduledActivation(Context context) {
@@ -206,25 +283,45 @@ public class AlarmWifiService extends JobService {
         if (jobScheduler != null) {
             jobScheduler.cancel(Config.JOB_ID_ALARM_WIFI);
         }
+        preferences(context).edit().remove(PREF_SCHEDULED_ALARM).apply();
     }
 
     public static void restoreAfterAlarm(Context context) {
-        releaseWifi(context, PREF_ALARM_ACTIVE);
+        synchronized (WIFI_LOCK) {
+            preferences(context).edit().remove(PREF_PREPARATION_UNTIL).apply();
+            releaseWifiToken(context, pendingAlarm);
+            scheduleShutdownIfUnused(context);
+        }
     }
 
-    private static void releaseWifi(Context context, String ownerKey) {
+    static void releaseWifiToken(@NonNull Context context, @Nullable WifiToken token) {
         synchronized (WIFI_LOCK) {
-            Context appContext = context.getApplicationContext();
-            SharedPreferences preferences = appContext.getSharedPreferences(Settings.PREFS_KEY, 0);
-            if (!preferences.getBoolean(ownerKey, false)) {
-                return;
+            if (token == null || !activeTokens.remove(token)) return;
+            if (pendingManualRadio == token) {
+                pendingManualRadio = null;
             }
+            if (pendingAlarm == token) {
+                pendingAlarm = null;
+            }
+            scheduleShutdownIfUnused(context);
+        }
+    }
 
-            preferences.edit().remove(ownerKey).apply();
-            boolean stillInUse = preferences.getBoolean(PREF_MANUAL_RADIO_ACTIVE, false)
-                    || preferences.getBoolean(PREF_ALARM_ACTIVE, false);
-            if (!stillInUse && preferences.contains(PREF_WIFI_WAS_ENABLED)) {
-                scheduleWifiShutdown(appContext);
+    static boolean hasWifiUsers(@NonNull Context context, long nowMillis) {
+        SharedPreferences preferences = preferences(context);
+        long preparationUntil = preferences.getLong(PREF_PREPARATION_UNTIL, 0L);
+        boolean preparing = preparationUntil > nowMillis
+                && preparationUntil == preferences.getLong(PREF_SCHEDULED_ALARM, 0L);
+        return !Utility.isEmpty(activeTokens) || preparing;
+    }
+
+    private static void scheduleShutdownIfUnused(Context context) {
+        if (!hasWifiUsers(context, System.currentTimeMillis())
+                && preferences(context).contains(PREF_WIFI_WAS_ENABLED)) {
+            JobScheduler jobs = (JobScheduler) context.getSystemService(
+                    Context.JOB_SCHEDULER_SERVICE);
+            if (jobs == null || jobs.getPendingJob(Config.JOB_ID_WIFI_SHUTDOWN) == null) {
+                scheduleWifiShutdown(context.getApplicationContext());
             }
         }
     }
@@ -257,9 +354,8 @@ public class AlarmWifiService extends JobService {
     private static void shutdownWifiIfUnused(Context context) {
         synchronized (WIFI_LOCK) {
             SharedPreferences preferences = context.getSharedPreferences(Settings.PREFS_KEY, 0);
-            boolean stillInUse = preferences.getBoolean(PREF_MANUAL_RADIO_ACTIVE, false)
-                    || preferences.getBoolean(PREF_ALARM_ACTIVE, false);
-            if (!stillInUse && preferences.contains(PREF_WIFI_WAS_ENABLED)) {
+            if (!hasWifiUsers(context, System.currentTimeMillis())
+                    && preferences.contains(PREF_WIFI_WAS_ENABLED)) {
                 Settings settings = new Settings(context);
                 boolean shouldTurnOff = settings.radioStreamActivateWiFi
                         && settings.radioStreamWifiAfterAlarm != 2
@@ -293,7 +389,17 @@ public class AlarmWifiService extends JobService {
         if (params.getJobId() == Config.JOB_ID_WIFI_SHUTDOWN) {
             shutdownWifiIfUnused(this);
         } else {
-            prepareForAlarm(this);
+            synchronized (WIFI_LOCK) {
+                SharedPreferences preferences = preferences(this);
+                PersistableBundle extras = params.getExtras();
+                long alarmTime = extras == null ? 0L : extras.getLong(EXTRA_ALARM_TIME, 0L);
+                if (new Settings(this).radioStreamActivateWiFi
+                        && alarmTime > System.currentTimeMillis()
+                        && alarmTime == preferences.getLong(PREF_SCHEDULED_ALARM, 0L)) {
+                    preferences.edit().putLong(PREF_PREPARATION_UNTIL, alarmTime).apply();
+                    enableWifiForUse(this);
+                }
+            }
         }
         return false;
     }

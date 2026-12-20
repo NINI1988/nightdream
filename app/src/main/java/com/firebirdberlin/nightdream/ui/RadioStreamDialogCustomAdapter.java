@@ -42,7 +42,7 @@ public class RadioStreamDialogCustomAdapter extends ArrayAdapter<RadioStreamDial
                                           List<RadioStreamDialogItem> items) {
         super(context, resourceId, items);
         this.context = context;
-        mImageLoader = VolleySingleton.getInstance().getImageLoader();
+        mImageLoader = VolleySingleton.getInstance(context).getImageLoader();
     }
 
     public View getView(int position, View convertView, ViewGroup parent) {

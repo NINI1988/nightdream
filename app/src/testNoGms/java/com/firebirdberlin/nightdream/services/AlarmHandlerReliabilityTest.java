@@ -87,6 +87,8 @@ public class AlarmHandlerReliabilityTest {
     @After
     public void tearDown() {
         AlarmHandlerService.cancel(context);
+        AlarmWifiService.restoreAfterAlarm(context);
+        AlarmWifiService.restoreAfterManualRadio(context);
         AppEventBus.removeStickyEvent(OnAlarmStarted.class);
     }
 

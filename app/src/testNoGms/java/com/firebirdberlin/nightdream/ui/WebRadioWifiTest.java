@@ -43,6 +43,7 @@ import com.firebirdberlin.nightdream.services.AlarmWifiService;
 import com.firebirdberlin.nightdream.services.RadioStreamService;
 import com.firebirdberlin.radiostreamapi.models.RadioStation;
 
+import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -58,6 +59,13 @@ import java.time.Duration;
 @org.robolectric.annotation.Config(sdk = 28)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class WebRadioWifiTest {
+    @After
+    public void releasePendingRequests() {
+        Context context = RuntimeEnvironment.getApplication();
+        AlarmWifiService.restoreAfterManualRadio(context);
+        AlarmWifiService.restoreAfterAlarm(context);
+    }
+
     @Test
     public void destroyingCurrentRadioStillSchedulesWifiShutdown() {
         Context context = RuntimeEnvironment.getApplication();

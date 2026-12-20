@@ -132,6 +132,8 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     private boolean fallbackRequested;
     private boolean alarmPlaybackTimeoutPending;
     private boolean destroyed;
+    private AlarmWifiService.WifiToken wifiToken;
+    private AlarmWifiService.NetworkWait playbackNetworkWait;
     private final Runnable alarmPlaybackTimeout = () -> {
         alarmPlaybackTimeoutPending = false;
         if (alarmIsRunning && streamingMode == StreamingMode.ALARM
@@ -294,6 +296,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         if (mRadioStreamService != null) {
             mRadioStreamService.fallbackRequested = false;
             mRadioStreamService.cancelAlarmPlaybackTimeout();
+            mRadioStreamService.cancelPlaybackNetworkWait();
         }
         manualRadioStartRequestId++;
         setConnectionState(-1, -1);
@@ -416,6 +419,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             switch (action) {
                 case ACTION_START:
                     if (extras != null) {
+                        wifiToken = AlarmWifiService.takeAlarmToken(this, wifiToken);
                         fadeInState.reset();
                         fallbackRequested = false;
                         alarmIsRunning = true;
@@ -427,7 +431,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                         fadeInDelay = settings.alarmFadeInDurationSeconds * 1000L / maxVolumePercent;
 
                         radioStationIndex = alarmTime.radioStationIndex;
-                        checkStreamAndStart(radioStationIndex);
+                        startWhenNetworkAvailable(radioStationIndex);
                         // stop the alarm automatically after playing for two hours
                         handler.postDelayed(timeout, 60000 * 120);
                         NightDreamActivity.start(this);
@@ -435,6 +439,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                     break;
                 case ACTION_START_STREAM:
                     if (extras != null) {
+                        wifiToken = AlarmWifiService.takeManualRadioToken(this, wifiToken);
                         manualRadioWifiRequestId = manualRadioStartRequestId;
                         fallbackRequested = false;
                         cancelAlarmPlaybackTimeout();
@@ -452,7 +457,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                             ContextCompat.registerReceiver(this, myNoisyAudioStreamReceiver, myNoisyAudioStreamIntentFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
                         }
 
-                        checkStreamAndStart(radioStationIndex);
+                        startWhenNetworkAvailable(radioStationIndex);
                     }
                     break;
                 case ACTION_STOP:
@@ -461,6 +466,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                     break;
                 case ACTION_SWITCH_TO_RADIO_MODE:
                     if (streamingMode == StreamingMode.ALARM) {
+                        wifiToken = AlarmWifiService.takeManualRadioToken(this, wifiToken);
                         streamingMode = StreamingMode.RADIO;
                         alarmIsRunning = false;
                         cancelAlarmPlaybackTimeout();
@@ -579,6 +585,37 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         }
     }
 
+    private void startWhenNetworkAvailable(int stationIndex) {
+        cancelPlaybackNetworkWait();
+        if (!settings.radioStreamActivateWiFi || Utility.hasNetworkConnection(this)) {
+            checkStreamAndStart(stationIndex);
+            return;
+        }
+        playbackNetworkWait = new AlarmWifiService.NetworkWait(this, () -> {
+            playbackNetworkWait = null;
+            if (!destroyed) {
+                checkStreamAndStart(stationIndex);
+            }
+        }, () -> {
+            playbackNetworkWait = null;
+            if (destroyed) return;
+            if (alarmIsRunning) {
+                startFallbackAlarm();
+            } else {
+                reportConnectionFailure();
+                stopSelf();
+            }
+        });
+        playbackNetworkWait.run();
+    }
+
+    private void cancelPlaybackNetworkWait() {
+        if (playbackNetworkWait != null) {
+            playbackNetworkWait.cancel();
+            playbackNetworkWait = null;
+        }
+    }
+
     @Override
     public void onPlaylistRequestFinished(PlaylistInfo result) {
         if (destroyed || fallbackRequested) return;
@@ -625,6 +662,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         cancelAlarmPlaybackTimeout();
         boolean wasAlarm = streamingMode == StreamingMode.ALARM;
         boolean wasManualRadio = streamingMode == StreamingMode.RADIO;
+        cancelPlaybackNetworkWait();
         AppEventBus.removeListener(eventListener);
         sleepTimeInMillis = 0L;
 
@@ -656,12 +694,20 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         radioStation = null;
         streamingMode = StreamingMode.INACTIVE;
 
-        // A newer start may already own WiFi before this stopped service is destroyed.
+        if (startLocalAlarm) {
+            AlarmWifiService.prepareForAlarm(this);
+        }
+        AlarmWifiService.releaseWifiToken(this, wifiToken);
+        boolean hadToken = wifiToken != null;
+        wifiToken = null;
+        // Legacy callers may have prepared WiFi without delivering a start command yet.
         if (wasManualRadio && manualRadioWifiRequestId == manualRadioStartRequestId) {
             setConnectionState(-1, failedStationIndex);
-            AlarmWifiService.restoreAfterManualRadio(this);
+            if (!hadToken) {
+                AlarmWifiService.restoreAfterManualRadio(this);
+            }
         }
-        if (wasAlarm) {
+        if (wasAlarm && !hadToken && !startLocalAlarm) {
             AlarmWifiService.restoreAfterAlarm(this);
         }
         AppEventBus.publish(new OnRadioStreamStopped());

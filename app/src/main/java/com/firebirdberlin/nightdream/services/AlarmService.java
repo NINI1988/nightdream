@@ -94,6 +94,7 @@ public class AlarmService extends Service
         }
     };
     private SimpleTime alarmTime = null;
+    private AlarmWifiService.WifiToken wifiToken;
     private final Runnable retry = () -> {
         AlarmPlay();
         setTimerForFadeOut();
@@ -140,6 +141,8 @@ public class AlarmService extends Service
         stopAlarm();
         handler.removeCallbacks(fadeIn);
         isRunning = false;
+        AlarmWifiService.releaseWifiToken(this, wifiToken);
+        wifiToken = null;
 
         if (wakelock.isHeld()) {
             wakelock.release();
@@ -187,6 +190,7 @@ public class AlarmService extends Service
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         Log.d(TAG, "onStartCommand() called.");
+        if (intent == null) return Service.START_NOT_STICKY;
 
         Bundle extras = intent.getExtras();
         if (extras != null) {
@@ -194,6 +198,9 @@ public class AlarmService extends Service
                 isRunning = true;
                 settings = new Settings(this);
                 alarmTime = new SimpleTime(intent.getExtras());
+                if (alarmTime.radioStationIndex >= 0) {
+                    wifiToken = AlarmWifiService.takeAlarmToken(this, wifiToken);
+                }
                 setVolume(settings.alarmVolume);
                 maxVolumePercent = Math.max(1, settings.getAlarmMaxVolumePercent());
                 fadeInDelay = settings.alarmFadeInDurationSeconds * 1000L / maxVolumePercent;

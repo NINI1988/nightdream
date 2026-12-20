@@ -25,6 +25,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.app.Service;
 import android.app.job.JobInfo;
 import android.app.job.JobParameters;
 import android.app.job.JobScheduler;
@@ -71,6 +72,8 @@ public class RadioAlarmRegressionTest {
     @Before
     public void setUp() {
         context = RuntimeEnvironment.getApplication();
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(
+                context.getPackageName() + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION");
         context.getSharedPreferences(Settings.PREFS_KEY, 0).edit().clear()
                 .putBoolean("radioStreamActivateWiFi", true)
                 .putString("radioStreamWifiAfterAlarm", "1").commit();
@@ -95,10 +98,110 @@ public class RadioAlarmRegressionTest {
         if (controller != null) {
             controller.destroy();
         }
+        AlarmWifiService.restoreAfterAlarm(context);
+        AlarmWifiService.restoreAfterManualRadio(context);
         AlarmService.isRunning = false;
         RadioStreamService.isRunning = false;
         RadioStreamService.alarmIsRunning = false;
         RadioStreamService.streamingMode = RadioStreamService.StreamingMode.INACTIVE;
+    }
+
+    @Test
+    public void redeliveredManualRadioRegistersWifiBeforePlayback() {
+        WifiManager wifi = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
+        wifi.setWifiEnabled(false);
+        AlarmWifiService.prepareForManualRadio(context);
+        AlarmWifiService.restoreAfterManualRadio(context);
+        controller = Robolectric.buildService(RadioStreamService.class).create();
+        Intent start = new Intent(context, RadioStreamService.class).setAction("start stream");
+        start.putExtra(RadioStreamService.EXTRA_RADIO_STATION_INDEX, 0);
+
+        controller.get().onStartCommand(start, Service.START_FLAG_REDELIVERY, 1);
+
+        JobScheduler jobs = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+        assertNull("A restarted radio must cancel the old shutdown job",
+                jobs.getPendingJob(Config.JOB_ID_WIFI_SHUTDOWN));
+        AlarmWifiService.restoreAfterManualRadio(context);
+        assertNull("Releasing a pending request must not release the running service",
+                jobs.getPendingJob(Config.JOB_ID_WIFI_SHUTDOWN));
+        controller.destroy();
+        controller = null;
+        assertNotNull(jobs.getPendingJob(Config.JOB_ID_WIFI_SHUTDOWN));
+    }
+
+    @Test
+    public void redeliveredRadioAlarmRegistersWifiBeforePlayback() {
+        WifiManager wifi = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
+        wifi.setWifiEnabled(false);
+        AlarmWifiService.prepareForAlarm(context);
+        AlarmWifiService.restoreAfterAlarm(context);
+        controller = Robolectric.buildService(RadioStreamService.class).create();
+        Intent start = new Intent(context, RadioStreamService.class).setAction("start");
+        start.putExtras(alarm.toBundle());
+
+        controller.get().onStartCommand(start, Service.START_FLAG_REDELIVERY, 1);
+
+        JobScheduler jobs = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+        assertNull("A restarted radio alarm must cancel the old shutdown job",
+                jobs.getPendingJob(Config.JOB_ID_WIFI_SHUTDOWN));
+        AlarmWifiService.restoreAfterManualRadio(context);
+        assertNull(jobs.getPendingJob(Config.JOB_ID_WIFI_SHUTDOWN));
+        controller.destroy();
+        controller = null;
+        assertNotNull(jobs.getPendingJob(Config.JOB_ID_WIFI_SHUTDOWN));
+    }
+
+    @Test
+    public void repeatedRadioStartDoesNotLeaveAnExtraWifiReservation() {
+        WifiManager wifi = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
+        wifi.setWifiEnabled(false);
+        controller = Robolectric.buildService(RadioStreamService.class).create();
+        Intent start = new Intent(context, RadioStreamService.class).setAction("start stream");
+        start.putExtra(RadioStreamService.EXTRA_RADIO_STATION_INDEX, 0);
+
+        controller.get().onStartCommand(start, 0, 1);
+        controller.get().onStartCommand(start, Service.START_FLAG_REDELIVERY, 2);
+        controller.destroy();
+        controller = null;
+
+        JobScheduler jobs = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+        assertNotNull("A repeated start must not leave a second reservation behind",
+                jobs.getPendingJob(Config.JOB_ID_WIFI_SHUTDOWN));
+    }
+
+    @Test
+    public void redeliveredFallbackAlarmKeepsWifiUntilItsServiceStops() {
+        WifiManager wifi = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
+        wifi.setWifiEnabled(false);
+        AlarmWifiService.prepareForAlarm(context);
+        AlarmWifiService.restoreAfterAlarm(context);
+        ServiceController<SilentAlarmService> local =
+                Robolectric.buildService(SilentAlarmService.class).create();
+        Intent start = new Intent(context, SilentAlarmService.class);
+        start.putExtra("start alarm", true);
+        start.putExtras(alarm.toBundle());
+        JobScheduler jobs = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+        try {
+            local.get().onStartCommand(start, Service.START_FLAG_REDELIVERY, 1);
+            local.get().onStartCommand(start, Service.START_FLAG_REDELIVERY, 2);
+            assertEquals(2, local.get().playbackStarts);
+            AlarmWifiService.prepareForManualRadio(context);
+            AlarmWifiService.restoreAfterManualRadio(context);
+            assertNull("Radio stop must not release a restarted fallback alarm",
+                    jobs.getPendingJob(Config.JOB_ID_WIFI_SHUTDOWN));
+        } finally {
+            local.destroy();
+        }
+        assertNotNull(jobs.getPendingJob(Config.JOB_ID_WIFI_SHUTDOWN));
+    }
+
+    public static class SilentAlarmService extends AlarmService {
+        int playbackStarts;
+
+        @Override
+        public void AlarmPlay() {
+            playbackStarts++;
+        }
     }
 
     @Test
@@ -298,10 +401,10 @@ public class RadioAlarmRegressionTest {
     }
 
     @Test
-    public void unreleasedPreviousAlarmBlocksWifiShutdownAfterManualPlaylistStops() {
+    public void pendingAlarmKeepsWifiUntilItsOwnRequestIsReleased() {
         WifiManager wifi = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
         wifi.setWifiEnabled(false);
-        // Reproduce the ownership flag left behind by the old alarm-service cleanup.
+        // A still pending alarm request must remain protected while another user stops.
         AlarmWifiService.prepareForAlarm(context);
         AlarmWifiService.prepareForManualRadio(context);
         createManualPlaylist();
@@ -313,10 +416,9 @@ public class RadioAlarmRegressionTest {
         assertNull(jobs.getPendingJob(Config.JOB_ID_WIFI_SHUTDOWN));
         assertTrue("An unreleased alarm owner still prevents WiFi shutdown",
                 wifi.isWifiEnabled());
-        assertTrue(context.getSharedPreferences(Settings.PREFS_KEY, 0)
-                .getBoolean("alarmWifiActive", false));
-        assertFalse(context.getSharedPreferences(Settings.PREFS_KEY, 0)
-                .getBoolean("manualRadioWifiActive", false));
+        AlarmWifiService.restoreAfterAlarm(context);
+        assertNotNull("Releasing the pending alarm must allow shutdown",
+                jobs.getPendingJob(Config.JOB_ID_WIFI_SHUTDOWN));
     }
 
     @Test

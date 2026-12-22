@@ -4,6 +4,7 @@
     <dimen name="radio_station_button_height">48dp</dimen>
     <dimen name="radio_station_button_touch_extension">18dp</dimen>
     <dimen name="mdtp_picker_dimen">300dp</dimen>
+    <dimen name="power_nap_slider_text_size">44sp</dimen>
     <dimen name="weather_icon_text_size">55sp</dimen>
     <dimen name="weather_icon_height">60dp</dimen>
 </resources>

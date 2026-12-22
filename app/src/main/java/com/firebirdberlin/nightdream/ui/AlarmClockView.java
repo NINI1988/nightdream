@@ -83,7 +83,7 @@ public class AlarmClockView extends View {
     private boolean FingerDownDeleteAlarm = false;
     private boolean useAlarmSwipeGesture = false;
     private String alarmSwipeMode = Settings.ALARM_SWIPE_MODE_ALARM;
-    private int currentNapMinutes = 1;
+    private int currentNapMinutes = 5;
     public boolean useAlarmStopSlider = false;
     private boolean useSingleTap = true;
     private boolean useLongPress = false;
@@ -117,8 +117,6 @@ public class AlarmClockView extends View {
         }
     };
     private Float lastMoveEventY = null;
-    private Float lastMoveEventX = null;
-    private boolean isSwipingRight = true;
     private int lastMinSinceDragStart = 0;
     private onAlarmChangeListener listener;
     private float lastHourX = -1;
@@ -226,26 +224,17 @@ public class AlarmClockView extends View {
         return false;
     }
 
-    public static int calculatePowerNapMinutes(float x, float startX, float endX,
-                                               boolean isSwipingRight) {
-        float actualEndX = (endX <= startX) ? startX + 1.0f : endX;
-        float width = Math.max(1.0f, actualEndX - startX);
-        float progressVal = Math.max(0.0f, Math.min(1.0f, (x - startX) / width));
-        float rawMinutes = 1.0f + progressVal * 59.0f;
-        int napMinutes;
-        if (isSwipingRight) {
-            napMinutes = Math.round(rawMinutes / 5.0f) * 5;
-        } else {
-            napMinutes = Math.round(rawMinutes);
-        }
-        return Math.max(1, Math.min(60, napMinutes));
+    static int calculatePowerNapMinutes(float x, float startX, float endX) {
+        float width = Math.max(1.0f, endX - startX);
+        float progress = Math.max(0.0f, Math.min(1.0f, (x - startX) / width));
+        return 5 + Math.round(progress * 11) * 5;
     }
 
     private void calculatePowerNapTime(float x) {
         int w = getWidth();
         float startX = paddingHorizontal + touch_zone_radius;
         float endX = (float) w - paddingHorizontal - touch_zone_radius;
-        currentNapMinutes = calculatePowerNapMinutes(x, startX, endX, isSwipingRight);
+        currentNapMinutes = calculatePowerNapMinutes(x, startX, endX);
 
         Calendar cal = Calendar.getInstance();
         cal.add(Calendar.MINUTE, currentNapMinutes);
@@ -344,11 +333,9 @@ public class AlarmClockView extends View {
                 // Allow start only in the lower left corner
                 if (dist > quiet_zone_size && cornerLeft.isInside(click)) { // left corner
                     FingerDown = true;
-                    currentNapMinutes = 1;
+                    currentNapMinutes = 5;
                     this.invalidate();
                     this.lastMoveEventY = tY;
-                    this.lastMoveEventX = tX;
-                    this.isSwipingRight = true;
                     this.lastMinSinceDragStart = 0;
                     return true;
                 }
@@ -358,13 +345,6 @@ public class AlarmClockView extends View {
                 if (dist > touch_zone_radius) {
                     userChangesAlarmTime = true;
                     cancelAlarm();
-                    if (lastMoveEventX != null) {
-                        if (tX > lastMoveEventX) {
-                            isSwipingRight = true;
-                        } else if (tX < lastMoveEventX) {
-                            isSwipingRight = false;
-                        }
-                    }
                     if (isPowerNapMode()) {
                         calculatePowerNapTime(tX);
                     } else {
@@ -375,18 +355,10 @@ public class AlarmClockView extends View {
                 }
                 this.invalidate();
                 this.lastMoveEventY = tY;
-                this.lastMoveEventX = tX;
                 break;
             case MotionEvent.ACTION_UP:
                 if (!FingerDown) return false;
                 if (dist > touch_zone_radius) {
-                    if (lastMoveEventX != null) {
-                        if (tX > lastMoveEventX) {
-                            isSwipingRight = true;
-                        } else if (tX < lastMoveEventX) {
-                            isSwipingRight = false;
-                        }
-                    }
                     if (isPowerNapMode()) {
                         calculatePowerNapTime(tX);
                     } else {
@@ -398,7 +370,6 @@ public class AlarmClockView extends View {
                 userChangesAlarmTime = false;
                 this.invalidate();
                 this.lastMoveEventY = null;
-                this.lastMoveEventX = null;
                 break;
         }
         return false;
@@ -581,22 +552,32 @@ public class AlarmClockView extends View {
                 paint.setTextSize(Utility.dpToPx(getContext(), 24));
                 paint.setTextAlign(Paint.Align.CENTER);
                 String timeStr = Utility.getTimeFormatted(ctx, time.getCalendar());
+                boolean powerNapMode = isPowerNapMode();
                 String displayText;
-                if (isPowerNapMode()) {
+                if (powerNapMode) {
                     displayText = String.format(Locale.US, "+%d min - %s", currentNapMinutes, timeStr);
+                    paint.setTextSize(getResources().getDimension(R.dimen.power_nap_slider_text_size));
                 } else {
                     displayText = timeStr;
                 }
 
+                float paddingH = Utility.dpToPx(getContext(), 20);
+                float paddingV = Utility.dpToPx(getContext(), 10);
                 float textWidth = paint.measureText(displayText);
+                float availableWidth = w - 2 * (paddingH + paddingV);
+                if (powerNapMode && availableWidth > 0 && textWidth > availableWidth) {
+                    paint.setTextSize(paint.getTextSize() * availableWidth / textWidth);
+                    textWidth = paint.measureText(displayText);
+                }
                 Paint.FontMetrics fm = paint.getFontMetrics();
                 float textHeight = fm.descent - fm.ascent;
 
                 float centerX = w / 2.0f;
                 float centerY = -1.f * maxHeight - Utility.dpToPx(getContext(), 20);
 
-                float paddingH = Utility.dpToPx(getContext(), 20);
-                float paddingV = Utility.dpToPx(getContext(), 10);
+                if (powerNapMode) {
+                    centerY = Math.min(centerY, -maxHeight - fm.descent - 2 * paddingV);
+                }
 
                 RectF pillRect = new RectF(
                         centerX - (textWidth / 2.0f) - paddingH,

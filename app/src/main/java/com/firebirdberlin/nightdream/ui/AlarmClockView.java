@@ -112,7 +112,7 @@ public class AlarmClockView extends View {
             if (isPowerNap() && isAlarmSet() && !alarmIsRunning()) {
                 postAlarmTime();
                 invalidate();
-                handler.postDelayed(powerNapTick, 1000);
+                handler.postDelayed(powerNapTick, nextNapTickDelay(time.getRemainingMillis()));
             }
         }
     };
@@ -224,10 +224,23 @@ public class AlarmClockView extends View {
         return false;
     }
 
+    static int calculateTimerMinutes(float x, float startX, float endX, boolean roundToFive) {
+        return calculateMinutes(x, startX, endX, 1, roundToFive ? 5 : 1);
+    }
+
     static int calculatePowerNapMinutes(float x, float startX, float endX) {
+        return calculateMinutes(x, startX, endX, 5, 5);
+    }
+
+    private static int calculateMinutes(float x, float startX, float endX, int min, int step) {
         float width = Math.max(1.0f, endX - startX);
         float progress = Math.max(0.0f, Math.min(1.0f, (x - startX) / width));
-        return 5 + Math.round(progress * 11) * 5;
+        return Math.max(min, Math.round((min + progress * (60 - min)) / step) * step);
+    }
+
+    static long nextNapTickDelay(long remainingMillis) {
+        if (remainingMillis <= 5 * 60000L) return 1000L;
+        return (remainingMillis - 1) % 60000L + 1;
     }
 
     private void calculatePowerNapTime(float x) {
@@ -667,6 +680,10 @@ public class AlarmClockView extends View {
         paint.setAlpha(blinkStateOn ? 255 : 200);
         canvas.drawCircle(clampedHandleX, centerY, handleRadius - 4, paint);
         paint.setColorFilter(null);
+    }
+
+    boolean hasVisibleContent() {
+        return alarmIsRunning() || showAlarmTime() || showLeftCorner() || showRightCorner();
     }
 
     private boolean showAlarmTime() {

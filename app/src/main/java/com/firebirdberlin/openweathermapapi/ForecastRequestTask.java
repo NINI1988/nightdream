@@ -34,7 +34,7 @@ import java.util.concurrent.RejectedExecutionException;
 
 public class ForecastRequestTask {
 
-    private static final String TAG = "ForecastRequestTask";
+    private static final String TAG = ForecastRequestTask.class.getSimpleName();
     private static final ExecutorService executorService = Executors.newFixedThreadPool(4);
     private static final Handler mainThreadHandler = new Handler(Looper.getMainLooper());
 
@@ -72,6 +72,10 @@ public class ForecastRequestTask {
                         case MET_NO:
                             weatherEntries = MetNoApi.fetchHourlyWeatherData(context, city);
                             Log.d(TAG, "Fetched weather entries (MetNo): " + (weatherEntries == null ? "null" : weatherEntries.size()));
+                            break;
+                        case OPEN_METEO:
+                            weatherEntries = OpenMeteoApi.fetchHourlyWeatherData(context, city);
+                            Log.d(TAG, "Fetched weather entries (OpenMeteo): " + (weatherEntries == null ? "null" : weatherEntries.size()));
                             break;
                         case OPEN_WEATHER_MAP:
                         default:

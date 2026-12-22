@@ -128,6 +128,19 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     private Settings settings = null;
     private SimpleTime alarmTime = null;
     private boolean fallbackRequested;
+    private boolean foregroundFailed;
+    private AudioManager alarmFocusManager;
+    private final AudioManager.OnAudioFocusChangeListener alarmFocusListener = change -> {
+        if (alarmFocusManager == null || exoPlayer == null || !alarmIsRunning) return;
+        if (change == AudioManager.AUDIOFOCUS_GAIN) {
+            exoPlayer.play();
+        } else if (change == AudioManager.AUDIOFOCUS_LOSS) {
+            startFallbackAlarm();
+        } else {
+            exoPlayer.pause();
+            scheduleAlarmPlaybackTimeout();
+        }
+    };
     private boolean alarmPlaybackTimeoutPending;
     private boolean destroyed;
     private AlarmWifiService.WifiToken wifiToken;
@@ -217,8 +230,13 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         service.handler.removeCallbacks(service.fadeIn);
         int stream = AudioManager.STREAM_MUSIC;
         int volume = audio.getStreamVolume(stream);
-        audio.setStreamVolume(stream,
-                VolumeControl.effectiveVolume(volume, service.exoPlayer.getVolume()), 0);
+        try {
+            audio.setStreamVolume(stream,
+                    VolumeControl.effectiveVolume(volume, service.exoPlayer.getVolume()), 0);
+        } catch (SecurityException e) {
+            Log.w(TAG, "System denied stream volume change", e);
+            return;
+        }
         service.currentVolume = 1.f;
         service.exoPlayer.setVolume(1.f);
         service.fadeInState.cancel();
@@ -372,8 +390,14 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                     note,
                     foregroundServiceType
             );
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
+            foregroundFailed = true;
             Log.e(TAG, "Failed to start foreground service", e);
+            if (alarmIsRunning) {
+                startFallbackAlarm();
+            } else if (isRunning) {
+                stopSelf();
+            }
         }
     }
 
@@ -402,7 +426,10 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent == null) return Service.START_NOT_STICKY;
+        if (intent == null) {
+            stopSelf(startId);
+            return Service.START_NOT_STICKY;
+        }
         Log.d(TAG, "onStartCommand() called. Action: " + intent.getAction());
         settings = new Settings(this);
         isRunning = true;
@@ -424,7 +451,12 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                         alarmIsRunning = true;
                         streamingMode = StreamingMode.ALARM;
                         alarmTime = new SimpleTime(extras);
-                        setAlarmVolume(settings.alarmVolume, settings.radioStreamMusicIsAllowedForAlarms);
+                        if (foregroundFailed) {
+                            startFallbackAlarm();
+                            return START_NOT_STICKY;
+                        }
+                        setAlarmVolume(settings.alarmVolume,
+                                settings.radioStreamMusicIsAllowedForAlarms);
 
                         maxVolumePercent = Math.max(1, settings.getAlarmMaxVolumePercent());
                         fadeInDelay = settings.alarmFadeInDurationSeconds * 1000L / maxVolumePercent;
@@ -447,8 +479,15 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                         alarmTime = new SimpleTime(extras);
                         radioStationIndex = intent.getIntExtra(EXTRA_RADIO_STATION_INDEX, -1);
 
-                        AppEventBus.publish(new OnRadioStreamStarted(radioStationIndex));
                         streamingMode = StreamingMode.RADIO;
+                        if (foregroundFailed) {
+                            reportConnectionFailure();
+                            Toast.makeText(this, R.string.radio_stream_failure,
+                                    Toast.LENGTH_SHORT).show();
+                            stopSelf();
+                            return START_NOT_STICKY;
+                        }
+                        AppEventBus.publish(new OnRadioStreamStarted(radioStationIndex));
                         currentStreamType = AudioManager.STREAM_MUSIC;
                         fadeInDelay = 50;
                         if (myNoisyAudioStreamReceiver == null) {
@@ -469,8 +508,13 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                         streamingMode = StreamingMode.RADIO;
                         alarmIsRunning = false;
                         cancelAlarmPlaybackTimeout();
-                        currentStreamType = AudioManager.STREAM_MUSIC;
                         restoreAlarmVolume();
+                        currentStreamVolume = -1;
+                        currentStreamType = AudioManager.STREAM_MUSIC;
+                        releaseAlarmFocus();
+                        if (exoPlayer != null) {
+                            exoPlayer.setAudioAttributes(playbackAttributes(false), true);
+                        }
                         handler.removeCallbacks(timeout);
                         updateNotification(getResources().getString(R.string.radio_playing));
 
@@ -696,11 +740,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             AlarmWifiService.restoreAfterAlarm(this);
         }
         AppEventBus.publish(new OnRadioStreamStopped());
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            stopForeground(Service.STOP_FOREGROUND_DETACH);
-        } else {
-            stopForeground(Service.STOP_FOREGROUND_DETACH);
-        }
+        stopForeground(Service.STOP_FOREGROUND_DETACH);
         // Both services use the same notification ID. Finish radio cleanup first so it
         // cannot remove the local alarm notification or restore its volume afterwards.
         if (startLocalAlarm) {
@@ -722,7 +762,11 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         Log.i(TAG, "max volume: " + maxVolume);
         Log.i(TAG, "volume: " + volume);
         currentStreamVolume = audioManager.getStreamVolume(currentStreamType);
-        audioManager.setStreamVolume(currentStreamType, volume, 0);
+        try {
+            audioManager.setStreamVolume(currentStreamType, volume, 0);
+        } catch (SecurityException e) {
+            Log.w(TAG, "System denied stream volume change", e);
+        }
     }
 
     private void restoreAlarmVolume() {
@@ -731,7 +775,11 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         if (audioManager == null) {
             return;
         }
-        audioManager.setStreamVolume(currentStreamType, currentStreamVolume, 0);
+        try {
+            audioManager.setStreamVolume(currentStreamType, currentStreamVolume, 0);
+        } catch (SecurityException e) {
+            Log.w(TAG, "System denied stream volume change", e);
+        }
     }
 
     void startFallbackAlarm() {
@@ -762,6 +810,33 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         }
     }
 
+    private static AudioAttributes playbackAttributes(boolean alarm) {
+        return new AudioAttributes.Builder()
+                .setUsage(alarm ? C.USAGE_ALARM : C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build();
+    }
+
+    // Media3 only manages focus for media and game usage.
+    @SuppressWarnings("deprecation")
+    private boolean requestAlarmFocus() {
+        AudioManager manager = getSystemService(AudioManager.class);
+        if (manager == null) return false;
+        int result = manager.requestAudioFocus(alarmFocusListener, AudioManager.STREAM_ALARM,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
+        if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false;
+        alarmFocusManager = manager;
+        return true;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void releaseAlarmFocus() {
+        if (alarmFocusManager != null) {
+            alarmFocusManager.abandonAudioFocus(alarmFocusListener);
+            alarmFocusManager = null;
+        }
+    }
+
     private void playStream() {
         Log.i(TAG, "playStream() " + streamURL);
 
@@ -774,13 +849,13 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         if (exoPlayer == null) {
             Log.d(TAG, "init exoPlayer");
 
-            AudioAttributes audioAttributes = new AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build();
-
+            boolean alarm = currentStreamType == AudioManager.STREAM_ALARM;
+            if (alarm && !requestAlarmFocus()) {
+                startFallbackAlarm();
+                return;
+            }
             exoPlayer = new ExoPlayer.Builder(getApplicationContext())
-                    .setAudioAttributes(audioAttributes, /* handleAudioFocus= */ true)
+                    .setAudioAttributes(playbackAttributes(alarm), !alarm)
                     .build();
 
             exoPlayer.setMediaItem(MediaItem.fromUri(streamURL));
@@ -917,6 +992,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     @SuppressWarnings("deprecation")
     private void stopPlaying(boolean preserveTimers) {
         Log.d(TAG, "stopPlaying()");
+        releaseAlarmFocus();
 
         if (playlistPlayback != null) {
             playlistPlayback.close();

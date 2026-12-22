@@ -81,6 +81,26 @@ public class MNotificationListener extends NotificationListenerService {
     private final List<Uri> pendingBatchSounds = new CopyOnWriteArrayList<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean isFlushScheduled = false;
+    private static boolean appInForeground = false;
+
+    public static void setAppInForeground(boolean foreground) {
+        appInForeground = foreground;
+        Log.d(TAG, "setAppInForeground: " + foreground);
+        if (!foreground) {
+            MNotificationListener listener = instance;
+            if (listener != null) {
+                listener.flushPendingBatchSoundsNow();
+            }
+        }
+    }
+
+    public void flushPendingBatchSoundsNow() {
+        if (isFlushScheduled) {
+            mainHandler.removeCallbacks(flushBatchRunnable);
+            isFlushScheduled = false;
+        }
+        flushPendingBatchSounds();
+    }
 
     private final Runnable flushBatchRunnable = () -> {
         isFlushScheduled = false;
@@ -200,13 +220,7 @@ public class MNotificationListener extends NotificationListenerService {
         }
 
         Settings settings = new Settings(this);
-        boolean dndActive = settings.shallActivateDoNotDisturb();
-        boolean soundsEnabled = settings.playNotificationSoundsEnabled;
-        Log.d(TAG, "onNotificationPosted: sound check - dndActive=" + dndActive
-                + ", playNotificationSoundsEnabled=" + soundsEnabled
-                + ", DEBUG_ADD_TEST_SOUND=" + DEBUG_ADD_TEST_SOUND);
-
-        if ((dndActive && soundsEnabled) || DEBUG_ADD_TEST_SOUND) {
+        if (shallPlayNotificationSounds()) {
             Uri soundUri = getNotificationSoundUri(sbn);
             if (soundUri != null) {
                 if (!pendingBatchSounds.contains(soundUri)) {
@@ -221,7 +235,7 @@ public class MNotificationListener extends NotificationListenerService {
                 Log.w(TAG, "Notification posted but soundUri is null.");
             }
         } else {
-            Log.d(TAG, "Notification sound skipped (DND or sound setting inactive).");
+            Log.d(TAG, "Notification sound collection skipped: conditions not met.");
         }
 
         Intent i = getIntentForBroadCast(sbn);
@@ -257,14 +271,7 @@ public class MNotificationListener extends NotificationListenerService {
             }
         }
         if (soundUri == null) {
-            soundUri = notification.sound;
-            if (soundUri != null) {
-                Log.d(TAG, "getNotificationSoundUri: notification.sound=" + soundUri);
-            }
-        }
-        if (soundUri == null && (notification.defaults & Notification.DEFAULT_SOUND) != 0) {
-            soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-            Log.d(TAG, "getNotificationSoundUri: using DEFAULT_SOUND=" + soundUri);
+            soundUri = getLegacyNotificationSound(notification);
         }
 
         if (soundUri == null) {
@@ -274,6 +281,19 @@ public class MNotificationListener extends NotificationListenerService {
         }
 
         Log.d(TAG, "getNotificationSoundUri: resolved soundUri=" + soundUri);
+        return soundUri;
+    }
+
+    @SuppressWarnings("deprecation")
+    private Uri getLegacyNotificationSound(Notification notification) {
+        Uri soundUri = notification.sound;
+        if (soundUri != null) {
+            Log.d(TAG, "getNotificationSoundUri: notification.sound=" + soundUri);
+        }
+        if (soundUri == null && (notification.defaults & Notification.DEFAULT_SOUND) != 0) {
+            soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            Log.d(TAG, "getNotificationSoundUri: using DEFAULT_SOUND=" + soundUri);
+        }
         return soundUri;
     }
 
@@ -306,9 +326,28 @@ public class MNotificationListener extends NotificationListenerService {
         mainHandler.postDelayed(flushBatchRunnable, delayMs);
     }
 
+    private boolean shallPlayNotificationSounds() {
+        Settings settings = new Settings(this);
+        boolean showNotifications = Settings.showNotification(this);
+        boolean dndActive = settings.shallActivateDoNotDisturb();
+        boolean soundsEnabled = settings.playNotificationSoundsEnabled;
+        Log.d(TAG, "sound check - appInForeground=" + appInForeground
+                + ", showNotifications=" + showNotifications
+                + ", dndActive=" + dndActive
+                + ", playNotificationSoundsEnabled=" + soundsEnabled);
+
+        return appInForeground && showNotifications && dndActive && soundsEnabled;
+    }
+
     private void flushPendingBatchSounds() {
         if (pendingBatchSounds.isEmpty()) {
             Log.d(TAG, "flushPendingBatchSounds: pendingBatchSounds is empty.");
+            return;
+        }
+
+        if (!shallPlayNotificationSounds()) {
+            Log.d(TAG, "flushPendingBatchSounds: conditions not met, clearing pending sounds.");
+            pendingBatchSounds.clear();
             return;
         }
 
@@ -332,6 +371,7 @@ public class MNotificationListener extends NotificationListenerService {
     }
 
     private void playSoundUri(Uri soundUri) {
+        if (!appInForeground) return;
         if (soundUri == null) {
             Log.w(TAG, "playSoundUri: soundUri is null");
             return;
@@ -702,11 +742,30 @@ public class MNotificationListener extends NotificationListenerService {
     }
 
     private Bitmap getSmallIconBitmap(Context context, StatusBarNotification sbn) {
+        if (sbn == null) {
+            return null;
+        }
         Notification notification = sbn.getNotification();
+        if (notification == null) {
+            return null;
+        }
         Icon icon = notification.getSmallIcon();
-        if (icon == null) return null;
-        Drawable drawable = icon.loadDrawable(context);
-        if (drawable == null) return null; // Added null check for drawable
+        if (icon == null) {
+            return null;
+        }
+        Context remotePackageContext = context;
+        String packageName = sbn.getPackageName();
+        if (packageName != null && !packageName.equals(context.getPackageName())) {
+            try {
+                remotePackageContext = context.getApplicationContext().createPackageContext(packageName, 0);
+            } catch (PackageManager.NameNotFoundException e) {
+                Log.e(TAG, "Failed to create package context for " + packageName, e);
+            }
+        }
+        Drawable drawable = icon.loadDrawable(remotePackageContext);
+        if (drawable == null) {
+            return null;
+        }
         return drawableToBitMap(drawable);
     }
 
@@ -811,15 +870,33 @@ public class MNotificationListener extends NotificationListenerService {
 
     @SuppressWarnings("deprecation")
     private Bitmap getLargeIconBitmap(Context context, StatusBarNotification sbn) {
+        if (sbn == null) {
+            return null;
+        }
         Notification notification = sbn.getNotification();
+        if (notification == null) {
+            return null;
+        }
+
+        Context remotePackageContext = context;
+        String packageName = sbn.getPackageName();
+        if (packageName != null && !packageName.equals(context.getPackageName())) {
+            try {
+                remotePackageContext = context.getApplicationContext().createPackageContext(packageName, 0);
+            } catch (PackageManager.NameNotFoundException e) {
+                Log.e(TAG, "Failed to create package context for " + packageName, e);
+            }
+        }
 
         Icon largeIcon = notification.getLargeIcon();
         if (largeIcon != null) {
             try {
-                Drawable d = largeIcon.loadDrawable(context);
+                Drawable d = largeIcon.loadDrawable(remotePackageContext);
                 if (d != null) {
                     Bitmap bmp = drawableToBitMap(d);
-                    if (bmp != null) return bmp;
+                    if (bmp != null) {
+                        return bmp;
+                    }
                 }
             } catch (Exception ignored) {
             }
@@ -832,10 +909,12 @@ public class MNotificationListener extends NotificationListenerService {
                 if (largeIconObj instanceof Bitmap) {
                     return (Bitmap) largeIconObj;
                 } else if (largeIconObj instanceof Icon) {
-                    Drawable d = ((Icon) largeIconObj).loadDrawable(context);
+                    Drawable d = ((Icon) largeIconObj).loadDrawable(remotePackageContext);
                     if (d != null) {
                         Bitmap bmp = drawableToBitMap(d);
-                        if (bmp != null) return bmp;
+                        if (bmp != null) {
+                            return bmp;
+                        }
                     }
                 }
 
@@ -843,10 +922,12 @@ public class MNotificationListener extends NotificationListenerService {
                 if (largeIconBigObj instanceof Bitmap) {
                     return (Bitmap) largeIconBigObj;
                 } else if (largeIconBigObj instanceof Icon) {
-                    Drawable d = ((Icon) largeIconBigObj).loadDrawable(context);
+                    Drawable d = ((Icon) largeIconBigObj).loadDrawable(remotePackageContext);
                     if (d != null) {
                         Bitmap bmp = drawableToBitMap(d);
-                        if (bmp != null) return bmp;
+                        if (bmp != null) {
+                            return bmp;
+                        }
                     }
                 }
 
@@ -854,10 +935,12 @@ public class MNotificationListener extends NotificationListenerService {
                 if (pictureObj instanceof Bitmap) {
                     return (Bitmap) pictureObj;
                 } else if (pictureObj instanceof Icon) {
-                    Drawable d = ((Icon) pictureObj).loadDrawable(context);
+                    Drawable d = ((Icon) pictureObj).loadDrawable(remotePackageContext);
                     if (d != null) {
                         Bitmap bmp = drawableToBitMap(d);
-                        if (bmp != null) return bmp;
+                        if (bmp != null) {
+                            return bmp;
+                        }
                     }
                 }
 

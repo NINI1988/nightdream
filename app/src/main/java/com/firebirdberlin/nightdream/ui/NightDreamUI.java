@@ -24,7 +24,6 @@ import android.app.Activity;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
-
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -53,7 +52,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.GestureDetector;
-import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.ScaleGestureDetector.OnScaleGestureListener;
@@ -79,10 +77,10 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
 import com.firebirdberlin.nightdream.Config;
-import com.firebirdberlin.nightdream.MNotificationListener;
-import com.firebirdberlin.nightdream.ui.background.BackgroundBurnInProtectionHelper;
 import com.firebirdberlin.nightdream.Graphics;
 import com.firebirdberlin.nightdream.LightSensorEventListener;
+import com.firebirdberlin.nightdream.MAudioManager;
+import com.firebirdberlin.nightdream.MNotificationListener;
 import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
@@ -93,13 +91,14 @@ import com.firebirdberlin.nightdream.events.OnLightSensorValueTimeout;
 import com.firebirdberlin.nightdream.events.OnNewLightSensorValue;
 import com.firebirdberlin.nightdream.events.OnRadioStreamStarted;
 import com.firebirdberlin.nightdream.events.OnRadioStreamStopped;
-import com.firebirdberlin.nightdream.MAudioManager;
 import com.firebirdberlin.nightdream.models.ParticleEffect;
 import com.firebirdberlin.nightdream.models.ThemePreset;
 import com.firebirdberlin.nightdream.repositories.ThemePresetManager;
+import com.firebirdberlin.nightdream.repositories.VibrationHandler;
 import com.firebirdberlin.nightdream.services.AlarmHandlerService;
 import com.firebirdberlin.nightdream.services.AlarmService;
 import com.firebirdberlin.nightdream.services.RadioStreamService;
+import com.firebirdberlin.nightdream.ui.background.BackgroundBurnInProtectionHelper;
 import com.firebirdberlin.nightdream.ui.background.ImageViewExtended;
 import com.firebirdberlin.nightdream.ui.background.PulsingStarsOverlayView;
 import com.firebirdberlin.nightdream.ui.background.SnowOverlayView;
@@ -365,7 +364,8 @@ public class NightDreamUI {
                 super.onLongPress(e);
                 Log.i(TAG, "onShowPress");
                 if (isInsideClockLayout(e)) {
-                    clockLayout.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    VibrationHandler vibrationHandler = new VibrationHandler(mContext);
+                    vibrationHandler.startOneShotVibration(50);
                     clockLayout_xDelta = e.getRawX() - clockLayout.getX();
                     clockLayout_yDelta = e.getRawY() - clockLayout.getY();
                     enableMoveClock();
@@ -418,13 +418,14 @@ public class NightDreamUI {
 
             @Override
             public boolean onSingleTapUp(@NonNull MotionEvent e) {
-                Log.w(TAG, "single tap up");
+                Log.d(TAG, "onSingleTapUp()");
 
                 showAlarmClock();
                 resetAlarmClockHideDelay();
-
                 if (AlarmHandlerService.alarmIsRunning() && !settings.stopAlarmWithSlider) {
                     alarmClock.snooze();
+                } else if (alarmClock != null) {
+                    alarmClock.enlargeAlarmLabelTemporarily();
                 }
 
                 removeCallbacks(hideBrightnessLevel);
@@ -591,7 +592,8 @@ public class NightDreamUI {
                 sidePanelRight.closeMenu();
             }
             if (Utility.hasPermission(mContext, Manifest.permission.VIBRATE)) {
-                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                VibrationHandler vibrationHandler = new VibrationHandler(mContext);
+                vibrationHandler.startOneShotVibration(50);
             } else {
                 Log.w(TAG, "PERMISSION VIBRATE is missing");
             }
@@ -609,6 +611,7 @@ public class NightDreamUI {
         AudioManage = new MAudioManager(context);
 
         checkForReviewRequest();
+        clockLayoutContainer.setBottomPanelLayout(bottomPanelLayout);
         clockLayoutContainer.setClockLayout(clockLayout);
     }
 
@@ -646,7 +649,7 @@ public class NightDreamUI {
         sidePanelLeft.setPaddingLeft(safeRect.left);
         sidePanelRight.setPaddingRight(displaySize.x - safeRect.right);
 
-        int baseHeight = Utility.dpToPx(mContext, 60);
+        int baseHeight = Utility.dpToPx(mContext, 120);
         int paddingHorizontal = Math.max(safeRect.left, displaySize.x - safeRect.right);
         bottomPanelLayout.setPaddingHorizontal(paddingHorizontal);
         bottomPanelLayout.getLayoutParams().height = baseHeight + (displaySize.y - safeRect.bottom);
@@ -1079,6 +1082,7 @@ public class NightDreamUI {
     }
 
     private void updateRadioIconColor() {
+        if (radioIcon == null) return;
         int accentColor = getAccentColor();
         int textColor = getSecondaryColor();
         final boolean webRadioViewActive = bottomPanelLayout.isWebRadioViewActive();
@@ -1503,6 +1507,16 @@ public class NightDreamUI {
             float rxpos = clockLayoutContainer.getWidth() - scaled_width;
             float rypos = clockLayoutContainer.getHeight() - scaled_height;
 
+            float miny = 0;
+            if (topPanel != null) {
+                miny = Utility.dpToPx(mContext, 50);
+            }
+
+            if (bottomPanelLayout != null && bottomPanelLayout.isBlocking()) {
+                int panelHeight = bottomPanelLayout.getPanelHeight();
+                rypos = clockLayoutContainer.getHeight() - panelHeight - scaled_height;
+            }
+
             if (x + (clockLayout.getWidth() - scaled_width) / 2 > rxpos) {
                 x = rxpos - ((clockLayout.getWidth() - scaled_width) / 2);
             }
@@ -1515,11 +1529,27 @@ public class NightDreamUI {
                 x = -((clockLayout.getWidth() - scaled_width) / 2);
             }
 
-            if (y + (clockLayout.getHeight() - scaled_height) / 2 < 0) {
-                y = -((clockLayout.getHeight() - scaled_height) / 2);
+            if (y + (clockLayout.getHeight() - scaled_height) / 2 < miny) {
+                y = miny - ((clockLayout.getHeight() - scaled_height) / 2);
             }
             clockLayout.setX(x);
             clockLayout.setY(y);
+        }
+    }
+
+    private void moveClockOutOfTheWay() {
+        if (clockLayout == null || clockLayoutContainer == null || bottomPanelLayout == null) return;
+        if (!bottomPanelLayout.isBlocking()) return;
+
+        int panelHeight = bottomPanelLayout.getPanelHeight();
+
+        float containerHeight = clockLayoutContainer.getHeight();
+        float scaledHeight = clockLayout.getScaledHeight();
+        float visualBottom = clockLayout.getY() + (clockLayout.getHeight() + scaledHeight) / 2.0f;
+        float limit = containerHeight - panelHeight;
+        float overlap = visualBottom - limit;
+        if (overlap > 0) {
+            clockLayout.animate().setDuration(300).yBy(-overlap).start();
         }
     }
 
@@ -1536,11 +1566,21 @@ public class NightDreamUI {
         int w = clockLayoutContainer.getWidth();
         int h = clockLayoutContainer.getHeight();
 
+        if (bottomPanelLayout != null && bottomPanelLayout.isBlocking()) {
+            int panelHeight = bottomPanelLayout.getPanelHeight();
+            h -= panelHeight;
+        }
+
         float scaledWidth = clockLayout.getScaledWidth();
         float scaledHeight = clockLayout.getScaledHeight();
 
         int rxpos = (int) (w - scaledWidth);
         int rypos = (int) (h - scaledHeight);
+
+        float miny = 0;
+        if (topPanel != null) {
+            miny = Utility.dpToPx(mContext, 50);
+        }
 
         Random random = new Random();
         int i1, i2;
@@ -1550,13 +1590,14 @@ public class NightDreamUI {
 
         if (Utility.isPlugged(mContext)) {
             i1 = (rxpos > 0) ? random.nextInt(rxpos) : 0;
-            i2 = (rypos > 0) ? random.nextInt(rypos) : 0;
+            int rangeY = (int) (rypos - miny);
+            i2 = (rangeY > 0) ? (random.nextInt(rangeY + 1) + (int) miny) : (int) miny;
         } else {
             int maxDelta = Utility.dpToPx(mContext, 30);
             float currentLogicalX = clockLayout.getX() + offsetX;
             float currentLogicalY = clockLayout.getY() + offsetY;
             i1 = (int) to_range(currentLogicalX + (random.nextInt(maxDelta * 2 + 1) - maxDelta), 0, rxpos);
-            i2 = (int) to_range(currentLogicalY + (random.nextInt(maxDelta * 2 + 1) - maxDelta), 0, rypos);
+            i2 = (int) to_range(currentLogicalY + (random.nextInt(maxDelta * 2 + 1) - maxDelta), miny, rypos);
         }
 
         i1 -= (int) offsetX;
@@ -1761,6 +1802,19 @@ public class NightDreamUI {
         handler.postDelayed(hideAlarmClock, 20000);
         controlsVisible = true;
         updateDateVisibility();
+        setAlpha(menuIcon, 1.f, 250);
+        if (locked && settings.shallShowUnlockHint()) {
+            if (unlockHint.getVisibility() != View.VISIBLE) {
+                unlockHint.setVisibility(View.VISIBLE);
+                updateUnlockHintPosition();
+            }
+            setAlpha(unlockHint, 1.f, 250);
+            settings.updateLastUnlockHintShownTime();
+        }
+        setAlpha(notificationStatusBar, 1.f, 250);
+        setAlpha(batteryIconView, 1.f, 250);
+        setAlpha(bottomPanelLayout, 1.f, 250);
+        bottomPanelLayout.postDelayed(this::moveClockOutOfTheWay, 100);
         setupAlarmClock();
         if (AlarmHandlerService.alarmIsRunning()) {
             blinkIfLocked();
@@ -2029,21 +2083,8 @@ public class NightDreamUI {
         lastTouchTime = System.currentTimeMillis();
 
         if (locked) {
-            handler.removeCallbacks(hideAlarmClock);
-            setAlpha(menuIcon, 1.f, 250);
-            if (settings.shallShowUnlockHint()) {
-                if (unlockHint.getVisibility() != View.VISIBLE) {
-                    unlockHint.setVisibility(View.VISIBLE);
-                    updateUnlockHintPosition();
-                }
-                setAlpha(unlockHint, 1.f, 250);
-                settings.updateLastUnlockHintShownTime();
-            }
-            setAlpha(notificationStatusBar, 1.f, 250);
-            setAlpha(batteryIconView, 1.f, 250);
-            setAlpha(bottomPanelLayout, 1.f, 250);
-            controlsVisible = true;
-            updateDateVisibility();
+            showAlarmClock();
+            removeCallbacks(hideAlarmClock);
             handler.postDelayed(hideAlarmClock, 5000);
 
             // allow to snooze alarms in locked mode

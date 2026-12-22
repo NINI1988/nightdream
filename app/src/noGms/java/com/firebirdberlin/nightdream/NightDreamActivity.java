@@ -521,6 +521,7 @@ public class NightDreamActivity extends BillingHelperActivity
     @Override
     public void onResume() {
         super.onResume();
+        MNotificationListener.setAppInForeground(true);
         Log.i(TAG, "onResume()");
         prevConfig = new Configuration(getResources().getConfiguration());
 
@@ -608,6 +609,7 @@ public class NightDreamActivity extends BillingHelperActivity
 
     protected void onPause() {
         super.onPause();
+        MNotificationListener.setAppInForeground(false);
         Log.i(TAG, "onPause()");
         setVolumeControlStream(AudioManager.USE_DEFAULT_STREAM_TYPE);
 
@@ -795,8 +797,10 @@ public class NightDreamActivity extends BillingHelperActivity
     }
 
     private void setupAlarmClockIcon() {
-        alarmClockIcon.setVisibility(View.VISIBLE);
-        Utility.setIconSize(this, alarmClockIcon);
+        if (alarmClockIcon != null) {
+            alarmClockIcon.setVisibility(View.VISIBLE);
+            Utility.setIconSize(this, alarmClockIcon);
+        }
     }
 
     private void setupNotificationActivityIcon() {

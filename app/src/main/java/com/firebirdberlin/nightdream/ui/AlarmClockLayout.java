@@ -203,6 +203,7 @@ public class AlarmClockLayout extends LinearLayout {
         buttonDown.setImageResource(R.drawable.ic_expand);
         buttonDown.setSoundEffectsEnabled(false);
         buttonDown.setOnClickListener(buttonDownOnClickListener);
+        child.setOnClickListener(buttonDownOnClickListener);
 
         checkBoxIsRepeating.setOnCheckedChangeListener(checkboxOnCheckedChangeListener);
         update();

@@ -665,6 +665,17 @@ public class ClockLayout extends LinearLayout { // Implement OnDateSelectedListe
         toggleDivider();
     }
 
+    void fadeDate(boolean visible, int duration) {
+        if (date == null) return;
+        float alpha = visible ? 1f : 0f;
+        date.animate().cancel();
+        if (duration == 0) {
+            date.setAlpha(alpha);
+        } else {
+            date.animate().alpha(alpha).setDuration(duration).start();
+        }
+    }
+
     public void showCalendarEvents(boolean on) {
         this.showCalendarEvents = on;
     }

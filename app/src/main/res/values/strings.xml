@@ -116,6 +116,8 @@ OR
     <string name="brightness">Brightness</string>
     <string name="brightness_night_mode">Brightness in night mode</string>
     <string name="brightness_offset">Brightness offset</string>
+    <string name="date_on_tap">Show date only on tap</string>
+    <string name="tap_brightness">Brightness on second tap</string>
     <string name="brightsky_conditions_dry">dry</string>
     <string name="brightsky_conditions_fog">fog</string>
     <string name="brightsky_conditions_hail">hail</string>

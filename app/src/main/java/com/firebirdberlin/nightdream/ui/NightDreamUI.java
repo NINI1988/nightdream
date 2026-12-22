@@ -247,6 +247,9 @@ public class NightDreamUI {
     private int screen_transition_animation_duration = 10000;
     private int mode = 2;
     private boolean controlsVisible = false;
+    private boolean tappedOnce;
+    private boolean tapBoost;
+    private final GestureDetector brightnessTapDetector;
     // move the clock randomly around
     private final Runnable moveAround = new Runnable() {
         @Override
@@ -276,6 +279,10 @@ public class NightDreamUI {
                 return;
             }
             controlsVisible = false;
+            tappedOnce = false;
+            tapBoost = false;
+            updateDateVisibility();
+            dimScreen(250, last_ambient, settings.getBrightnessOffset());
             hideBatteryView(2000);
             setAlpha(menuIcon, 0.f, 2000);
             setAlpha(unlockHint, 0.f, 2000);
@@ -472,21 +479,16 @@ public class NightDreamUI {
 
                 if (brightnessProgress.getVisibility() == View.VISIBLE) {
                     clockLayoutContainer.getLocationInWindow(rect);
-                    if (e1 != null && e1.getY() < rect[1] && e2.getY() < rect[1]) {
+                    int barBottom = Math.max(rect[1], Utility.dpToPx(mContext, 32));
+                    if (e1 != null && e1.getY() < barBottom && e2.getY() < barBottom) {
                         float dx = -2.f * (distanceX / size.x);
-                        float value = (mode == 0) ? settings.getNightModeBrightness() : settings.getBrightnessOffset();
+                        float value = activeBrightness();
                         value += dx;
                         value = to_range(value, -0.9f, 1.f);
 
                         setAlpha(brightnessProgress, 1.f, 0);
 
-                        dimScreen(0, last_ambient, value);
-                        if (mode != 0) {
-                            settings.setBrightnessOffset(value);
-                        } else {
-                            settings.setNightModeBrightness(value);
-                        }
-                        setBrightnessProgress();
+                        adjustBrightness(value);
                     }
                     removeCallbacks(hideBrightnessLevel);
                     removeCallbacks(hideBrightnessView);
@@ -496,6 +498,34 @@ public class NightDreamUI {
             }
         };
         mGestureDetector = new GestureDetector(mContext, mSimpleOnGestureListener);
+        mGestureDetector.setOnDoubleTapListener(null);
+        brightnessTapDetector = new GestureDetector(mContext,
+                new GestureDetector.SimpleOnGestureListener() {
+                    private final int[] position = new int[2];
+                    private boolean onBrightnessBar;
+
+                    @Override
+                    public boolean onDown(@NonNull MotionEvent event) {
+                        clockLayoutContainer.getLocationOnScreen(position);
+                        int barBottom = position[1];
+                        brightnessProgress.getLocationOnScreen(position);
+                        barBottom = Math.max(barBottom, position[1] + Utility.dpToPx(mContext, 32));
+                        onBrightnessBar = brightnessProgress.isShown()
+                                && event.getRawY() <= barBottom;
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onSingleTapUp(@NonNull MotionEvent event) {
+                        if (!onBrightnessBar && !AlarmHandlerService.alarmIsRunning()
+                                && !shallMoveClock) {
+                            tapBoost = tappedOnce;
+                            tappedOnce = true;
+                        }
+                        return true;
+                    }
+                });
+        brightnessTapDetector.setOnDoubleTapListener(null);
         mScaleDetector = new ScaleGestureDetector(mContext, mOnScaleGestureListener);
 
         this.window = window;
@@ -709,8 +739,43 @@ public class NightDreamUI {
         handler.postDelayed(hideAlarmClock, 20000);
     }
 
+    private boolean useTapBrightness() {
+        return tapBoost && !AlarmHandlerService.alarmIsRunning();
+    }
+
+    private float normalBrightness(float lightValue, float offset) {
+        if (mode == 0) return settings.getNightModeBrightness();
+        if (settings.autoBrightness && Utility.getLightSensor(mContext) != null) {
+            return (calculateLogarithmicBrightnessFactor(lightValue) + offset) / 2.f;
+        }
+        return offset;
+    }
+
+    private float activeBrightness() {
+        float offset = settings.getBrightnessOffset();
+        if (useTapBrightness()) {
+            return Math.max(normalBrightness(last_ambient, offset), settings.getTapBrightness());
+        }
+        return mode == 0 ? settings.getNightModeBrightness() : offset;
+    }
+
+    private void adjustBrightness(float value) {
+        if (useTapBrightness()) {
+            float minimum = normalBrightness(last_ambient, settings.getBrightnessOffset());
+            if (value > minimum || settings.getTapBrightness() > minimum) {
+                settings.setTapBrightness(Math.max(value, minimum));
+            }
+        } else if (mode == 0) {
+            settings.setNightModeBrightness(value);
+        } else {
+            settings.setBrightnessOffset(value);
+        }
+        dimScreen(0, last_ambient, settings.getBrightnessOffset());
+        setBrightnessProgress();
+    }
+
     void setBrightnessProgress() {
-        float value = (mode == 0) ? settings.getNightModeBrightness() : settings.getBrightnessOffset();
+        float value = activeBrightness();
         value = to_range(value, -1.f, 1.f);
         int intValue = (int) (100.f * (value + 1.f));
         brightnessProgress.setProgress(intValue);
@@ -962,6 +1027,7 @@ public class NightDreamUI {
         clockLayout.setShowDivider(settings.getShowDivider(layoutId));
         clockLayout.setMirrorText(settings.clockLayoutMirrorText);
         clockLayout.showDate(settings.showDate);
+        clockLayout.fadeDate(!settings.dateOnTap || controlsVisible, 0);
         clockLayout.showCalendarEvents(settings.getShowCalendarEvents(layoutId));
         clockLayout.showWeather(settings.shallShowWeather());
         clockLayout.setWeatherIconSizeFactor(settings.getWeatherIconSizeFactor(layoutId));
@@ -1342,6 +1408,8 @@ public class NightDreamUI {
     }
 
     public void onPause() {
+        tappedOnce = false;
+        tapBoost = false;
         PollenExposureUpdate.cancelUpdate();
         AppEventBus.removeListener(eventListener);
         if (lightSensorEventListener != null) {
@@ -1530,26 +1598,11 @@ public class NightDreamUI {
 
     private void dimScreen(int millis, float light_value, float add_brightness) {
         LIGHT_VALUE_DARK = settings.minIlluminance;
-        float v;
-        float brightness;
-        if (mode != 0 && settings.autoBrightness && Utility.getLightSensor(mContext) != null) {
-//          1. calc log(light_value) -> [-1, 1]
-            float logarithmicBrightnessFactor = calculateLogarithmicBrightnessFactor(light_value);
-
-//          2. combine with manual preference
-            brightness = (logarithmicBrightnessFactor + add_brightness) / 2.f;
-            v = 1.f + brightness;
-
-        } else {
-            if (mode == 0) {
-                v = 1.f + settings.getNightModeBrightness();
-                brightness = settings.getNightModeBrightness();
-            } else {
-                v = 1.f + add_brightness;
-                brightness = add_brightness;
-            }
+        float brightness = normalBrightness(light_value, add_brightness);
+        if (useTapBrightness()) {
+            brightness = Math.max(brightness, settings.getTapBrightness());
         }
-
+        float v = 1.f + brightness;
         float minBrightness = Math.max(1.f + settings.getNightModeBrightness(), 0.001f);
         v = to_range(v, minBrightness, 1.f);
 
@@ -1697,10 +1750,17 @@ public class NightDreamUI {
                 (!settings.persistentBatteryValueWhileCharging || !batteryIconView.shallBeVisible()));
     }
 
+    private void updateDateVisibility() {
+        if (settings.showDate && settings.dateOnTap) {
+            clockLayout.fadeDate(controlsVisible, controlsVisible ? 250 : 2000);
+        }
+    }
+
     public void showAlarmClock() {
         removeCallbacks(hideAlarmClock);
         handler.postDelayed(hideAlarmClock, 20000);
         controlsVisible = true;
+        updateDateVisibility();
         setupAlarmClock();
         if (AlarmHandlerService.alarmIsRunning()) {
             blinkIfLocked();
@@ -1911,6 +1971,7 @@ public class NightDreamUI {
     }
 
     public boolean onTouch(View view, MotionEvent e) {
+        brightnessTapDetector.onTouchEvent(e);
         if (mScaleDetector != null && mScaleDetector.isInProgress()) {
             lastPointerCount = e.getPointerCount();
             return mScaleDetector.onTouchEvent(e);
@@ -1944,7 +2005,7 @@ public class NightDreamUI {
                     if (clockLayoutContainer != null && brightnessProgress != null) {
                         Point size = Utility.getDisplaySize(mContext);
                         float dx = 2.0f * (deltaX / size.x);
-                        float value = (mode == 0) ? settings.getNightModeBrightness() : settings.getBrightnessOffset();
+                        float value = activeBrightness();
                         value += dx;
                         value = to_range(value, -0.9f, 1.f);
 
@@ -1953,13 +2014,7 @@ public class NightDreamUI {
                         setAlpha(brightnessProgress, 1.f, 0);
                         brightnessProgress.setVisibility(View.VISIBLE);
 
-                        dimScreen(0, last_ambient, value);
-                        if (mode != 0) {
-                            settings.setBrightnessOffset(value);
-                        } else {
-                            settings.setNightModeBrightness(value);
-                        }
-                        setBrightnessProgress();
+                        adjustBrightness(value);
 
                         handler.postDelayed(hideBrightnessLevel, 1000);
                     }
@@ -1988,6 +2043,7 @@ public class NightDreamUI {
             setAlpha(batteryIconView, 1.f, 250);
             setAlpha(bottomPanelLayout, 1.f, 250);
             controlsVisible = true;
+            updateDateVisibility();
             handler.postDelayed(hideAlarmClock, 5000);
 
             // allow to snooze alarms in locked mode

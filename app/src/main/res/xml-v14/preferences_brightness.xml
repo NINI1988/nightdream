@@ -22,4 +22,16 @@
         seekbar:min="-100"
         seekbar:unitsLeft=""
         seekbar:unitsRight=""/>
+
+    <de.firebirdberlin.preference.InlineSeekBarPreference
+        xmlns:seekbar="http://schemas.android.com/apk/lib/android"
+        app:iconSpaceReserved="false"
+        app:defaultValue="10"
+        app:key="tapBrightness"
+        app:title="@string/tap_brightness"
+        seekbar:interval="1"
+        seekbar:max="100"
+        seekbar:min="-100"
+        seekbar:unitsLeft=""
+        seekbar:unitsRight=""/>
 </PreferenceScreen>

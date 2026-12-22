@@ -44,6 +44,13 @@
         app:key="showDate"
         app:title="@string/show_date" />
 
+    <SwitchPreferenceCompat
+        app:iconSpaceReserved="false"
+        app:defaultValue="false"
+        app:dependency="showDate"
+        app:key="dateOnTap"
+        app:title="@string/date_on_tap" />
+
     <com.firebirdberlin.nightdream.DateFormatPreference
         app:iconSpaceReserved="false"
         app:dependency="showDate"

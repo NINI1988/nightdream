@@ -24,48 +24,23 @@ import org.junit.Test;
 public class PowerNapSwipeTest {
 
     @Test
-    public void testPowerNapMinutesCalculationSwipingRight() {
+    public void testPowerNapMinutesInFiveMinuteSteps() {
         float startX = 150f;
         float endX = 850f;
 
-        // At start (x = startX) -> 1 minute
-        int minAtStart = AlarmClockView.calculatePowerNapMinutes(startX, startX, endX, true);
-        Assert.assertEquals(1, minAtStart);
+        Assert.assertEquals(5, AlarmClockView.calculatePowerNapMinutes(startX - 100, startX, endX));
+        Assert.assertEquals(60, AlarmClockView.calculatePowerNapMinutes(endX + 100, startX, endX));
 
-        // At end (x = endX) -> 60 minutes
-        int minAtEnd = AlarmClockView.calculatePowerNapMinutes(endX, startX, endX, true);
-        Assert.assertEquals(60, minAtEnd);
-
-        // Beyond end -> 60 minutes
-        int minBeyondEnd = AlarmClockView.calculatePowerNapMinutes(endX + 100f, startX, endX, true);
-        Assert.assertEquals(60, minBeyondEnd);
-
-        // All intermediate values when swiping right must be multiples of 5 or 1 minute
-        for (float x = startX; x <= endX; x += 10f) {
-            int mins = AlarmClockView.calculatePowerNapMinutes(x, startX, endX, true);
-            Assert.assertTrue(mins >= 1 && mins <= 60);
-            Assert.assertTrue("Value " + mins + " must be multiple of 5 or 1",
-                    mins == 1 || mins % 5 == 0);
+        for (int step = 0; step < 12; step++) {
+            float x = startX + (endX - startX) * step / 11;
+            Assert.assertEquals(5 + step * 5, AlarmClockView.calculatePowerNapMinutes(x, startX, endX));
         }
-    }
 
-    @Test
-    public void testPowerNapMinutesCalculationSwipingLeft() {
-        float startX = 150f;
-        float endX = 850f;
-
-        // At start (x = startX) -> 1 minute
-        int minAtStart = AlarmClockView.calculatePowerNapMinutes(startX, startX, endX, false);
-        Assert.assertEquals(1, minAtStart);
-
-        // At end (x = endX) -> 60 minutes
-        int minAtEnd = AlarmClockView.calculatePowerNapMinutes(endX, startX, endX, false);
-        Assert.assertEquals(60, minAtEnd);
-
-        // Swiping left provides minute precision
-        int minMid = AlarmClockView.calculatePowerNapMinutes(startX + (endX - startX) * 0.5f,
-                startX, endX, false);
-        Assert.assertEquals(31, minMid);
+        for (float x = startX; x <= endX; x += 10f) {
+            int minutes = AlarmClockView.calculatePowerNapMinutes(x, startX, endX);
+            Assert.assertTrue(minutes >= 5 && minutes <= 60);
+            Assert.assertEquals(0, minutes % 5);
+        }
     }
 
     @Test

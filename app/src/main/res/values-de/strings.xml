@@ -113,6 +113,8 @@ OR
     <string name="brightness">Helligkeit</string>
     <string name="brightness_night_mode">Helligkeit im Nachtmodus</string>
     <string name="brightness_offset">Helligkeits-Richtwert</string>
+    <string name="date_on_tap">Datum nur bei Berührung anzeigen</string>
+    <string name="tap_brightness">Helligkeit beim zweiten Tipp</string>
     <string name="brightsky_conditions_dry">trocken</string>
     <string name="brightsky_conditions_fog">Nebel</string>
     <string name="brightsky_conditions_hail">Hagel</string>

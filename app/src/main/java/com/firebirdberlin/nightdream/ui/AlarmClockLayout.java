@@ -54,7 +54,6 @@ import com.firebirdberlin.nightdream.models.SimpleTime;
 import com.firebirdberlin.nightdream.repositories.VibrationHandler;
 import com.firebirdberlin.radiostreamapi.models.FavoriteRadioStations;
 import com.firebirdberlin.radiostreamapi.models.RadioStation;
-import com.google.android.material.snackbar.Snackbar;
 
 import java.util.Calendar;
 
@@ -203,6 +202,7 @@ public class AlarmClockLayout extends LinearLayout {
         buttonDown.setImageResource(R.drawable.ic_expand);
         buttonDown.setSoundEffectsEnabled(false);
         buttonDown.setOnClickListener(buttonDownOnClickListener);
+        child.setOnClickListener(buttonDownOnClickListener);
 
         checkBoxIsRepeating.setOnCheckedChangeListener(checkboxOnCheckedChangeListener);
         update();
@@ -215,20 +215,11 @@ public class AlarmClockLayout extends LinearLayout {
                     switchActive.setChecked(isChecked);
                     toggleActive.setChecked(isChecked);
 
-                    if (isChecked && Utility.languageIs("de", "en")) {
-                        Snackbar snackbar = Snackbar.make(
-                                child,
-                                alarmClockEntry.getRemainingTimeString(context),
-                                Snackbar.LENGTH_LONG
-                        );
-                        snackbar.setBackgroundTint(
-                                ContextCompat.getColor(context, R.color.material_grey)
-                        );
-                        snackbar.show();
-                    }
-
-                    if (context instanceof SetAlarmClockActivity) {
-                        ((SetAlarmClockActivity) context).onEntryStateChanged(alarmClockEntry);
+                    if (context instanceof SetAlarmClockActivity activity) {
+                        if (isChecked) {
+                            activity.showRemainingTime(alarmClockEntry);
+                        }
+                        activity.onEntryStateChanged(alarmClockEntry);
                     }
                     child.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                     isUpdatingCheckedState = false;

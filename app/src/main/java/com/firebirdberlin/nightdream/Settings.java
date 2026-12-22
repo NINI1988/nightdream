@@ -109,6 +109,7 @@ public class Settings {
     public boolean persistentBatteryValueWhileCharging = true;
     public ScreenProtectionModes screenProtection = ScreenProtectionModes.MOVE;
     public boolean showDate = true;
+    public boolean dateOnTap;
     private boolean showWeather = false;
     public boolean showWeatherMenu = true;
     public boolean showSmartHomeMenu = true;
@@ -573,6 +574,13 @@ public class Settings {
         showBattery = settings.getBoolean("showBattery", true);
         showBatteryWarning = settings.getBoolean("showBatteryWarning", false);
         showDate = settings.getBoolean("showDate", true);
+        dateOnTap = settings.getBoolean("dateOnTap", false);
+        if (!settings.contains("tapBrightness") && settings.contains("tapBrightnessPercent")) {
+            int value = settings.getBoolean("tapDayBrightness", false)
+                    ? Math.round(getBrightnessOffset() * 100)
+                    : settings.getInt("tapBrightnessPercent", 10);
+            settings.edit().putInt("tapBrightness", value).apply();
+        }
         showWeather = settings.getBoolean("showWeather", false);
         showWeatherMenu = settings.getBoolean("showWeatherMenu", true);
         showSmartHomeMenu = settings.getBoolean("showSmartHomeMenu", true);
@@ -1191,6 +1199,14 @@ public class Settings {
             return settings.getInt("brightness_offset", 80) / 100.f;
         }
         return settings.getFloat("dimOffset", 0.8f);
+    }
+
+    public float getTapBrightness() {
+        return settings.getInt("tapBrightness", 10) / 100.f;
+    }
+
+    public void setTapBrightness(float value) {
+        settings.edit().putInt("tapBrightness", Math.round(value * 100)).apply();
     }
 
     public float getNightModeBrightness() {

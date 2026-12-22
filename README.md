@@ -1,4 +1,28 @@
-﻿# nightdream
+﻿# NightDream NINI
+
+A fork of [NightDream](https://github.com/firebirdberlin/nightdream) focused on radio alarms,
+Wi-Fi management and everyday use. The `noGms` build runs without Google Play Services and
+installs alongside the original app.
+
+[![Download APK](https://img.shields.io/badge/Download-NightDream_NINI_APK-238636)](https://github.com/NINI1988/nightdream/releases/latest/download/app-noGms-release.apk)
+[Release notes](https://github.com/NINI1988/nightdream/releases/latest)
+
+## What's different?
+
+- **Wi-Fi** can turn on before a radio alarm and stay connected while you switch stations.
+  After the alarm, you can restore the previous Wi-Fi state, leave it on or turn it off.
+- **Radio alarms** switch to a local alarm tone if playback fails. The Antenne Münster
+  playlist adds local news and returns to live radio after snoozing.
+- **Alarm controls** include a dark analog time picker and tap-to-toggle alarm rows.
+  Changing an alarm shows how long you can sleep. Power naps snap to five-minute steps.
+- **Web radio** has larger controls and shows connection status. Swiping to adjust the
+  volume stops the radio from fading in further.
+- **Display** options include Wi-Fi status, date on tap, a second-tap brightness boost
+  and customizable menu buttons. The clock and date also render more sharply when enlarged.
+- **Development** includes automated builds, APK releases and extra tests for alarms and Wi-Fi.
+
+## Original NightDream
+
 Open-source clock, screensaver & radio with dynamic brightness & custom features. Trusted and actively developed since 2013.
 
 <div align="center" style="display: flex; gap: 12px; justify-content: center; align-items: center;">

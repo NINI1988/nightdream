@@ -39,6 +39,7 @@ import android.graphics.PorterDuff;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.view.Gravity;
@@ -223,6 +224,10 @@ public class ClockLayout extends LinearLayout { // Implement OnDateSelectedListe
         clock = findViewById(R.id.clock);
         clock_ampm = findViewById(R.id.clock_ampm);
         date = findViewById(R.id.date);
+        if (date != null) {
+            // The smaller date can render at the final scale without enlarging a software layer.
+            date.setLayerType(LAYER_TYPE_NONE, null);
+        }
         weatherLayout = findViewById(R.id.weatherLayout);
         weatherLayouts[0] = weatherLayout;
         weatherLayouts[1] = findViewById(R.id.weatherLayout2);
@@ -431,8 +436,10 @@ public class ClockLayout extends LinearLayout { // Implement OnDateSelectedListe
         } catch (OutOfMemoryError e) {
             view.getPaint().setShader(null);
         }
-        //view.setLayerType((glowRadius > 24) ? LAYER_TYPE_SOFTWARE : LAYER_TYPE_HARDWARE, null);
-        view.setLayerType(LAYER_TYPE_SOFTWARE, null);
+        // Let Android render plain digits at the final scale. Keep effects on a software layer.
+        boolean plain = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                && glowRadius == 0 && resId == Settings.TEXTURE_RES_ID_NONE;
+        view.setLayerType(plain ? LAYER_TYPE_NONE : LAYER_TYPE_SOFTWARE, null);
     }
 
     private void applyRainbowShader(TextView view) {

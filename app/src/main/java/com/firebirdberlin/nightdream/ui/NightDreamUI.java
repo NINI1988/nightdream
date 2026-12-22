@@ -424,8 +424,6 @@ public class NightDreamUI {
                 resetAlarmClockHideDelay();
                 if (AlarmHandlerService.alarmIsRunning() && !settings.stopAlarmWithSlider) {
                     alarmClock.snooze();
-                } else if (alarmClock != null) {
-                    alarmClock.enlargeAlarmLabelTemporarily();
                 }
 
                 removeCallbacks(hideBrightnessLevel);

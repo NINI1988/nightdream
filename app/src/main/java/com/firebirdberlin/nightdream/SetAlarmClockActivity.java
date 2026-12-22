@@ -261,13 +261,14 @@ public class SetAlarmClockActivity extends BillingHelperActivity {
                             entry.autocompleteRecurringDays();
                         }
                         entry = db.save(entry);
-                        if (entry_id == null) {
+                        if (isNew) {
                             entries.add(entry);
                             update(entry.id);
-
-                            showSnackBar(entry);
                         } else {
                             update();
+                        }
+                        if (!isNew || !conditionallyShowSnackBar()) {
+                            showRemainingTime(entry);
                         }
                     }
                     WakeUpReceiver.schedule(context, db);
@@ -431,13 +432,17 @@ public class SetAlarmClockActivity extends BillingHelperActivity {
 
     private Snackbar snackbar = null;
 
-    private void showSnackBar(SimpleTime entry) {
-        if (conditionallyShowSnackBar()) return;
-        if (Utility.languageIs("de", "en")) {
-            Snackbar snackbar = Snackbar.make(scrollView, entry.getRemainingTimeString(context), Snackbar.LENGTH_LONG);
-            snackbar.setBackgroundTint(ContextCompat.getColor(this, R.color.material_grey));
-            snackbar.show();
-        }
+    public void showRemainingTime(@NonNull SimpleTime entry) {
+        if (!Utility.languageIs("de", "en")) return;
+        Snackbar message = Snackbar.make(scrollView, entry.getRemainingTimeString(context),
+                Snackbar.LENGTH_LONG);
+        message.setBackgroundTint(ContextCompat.getColor(this, R.color.alarm_message_background));
+        message.setTextColor(ContextCompat.getColor(this, R.color.white));
+        TextView text = message.getView().findViewById(com.google.android.material.R.id.snackbar_text);
+        text.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                getResources().getDimension(R.dimen.alarm_message_text_size));
+        text.setMaxLines(4);
+        message.show();
     }
 
     private boolean conditionallyShowSnackBar() {

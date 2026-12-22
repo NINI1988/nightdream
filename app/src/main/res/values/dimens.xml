@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <dimen name="alarm_message_text_size">18sp</dimen>
     <dimen name="radio_station_button_width">48dp</dimen>
     <dimen name="radio_station_button_height">48dp</dimen>
     <dimen name="radio_station_button_touch_extension">18dp</dimen>

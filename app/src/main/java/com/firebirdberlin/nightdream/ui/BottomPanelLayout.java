@@ -29,10 +29,15 @@ import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 
 import com.firebirdberlin.nightdream.Settings;
+import com.firebirdberlin.nightdream.Utility;
+import com.firebirdberlin.nightdream.events.AppEventBus;
+import com.firebirdberlin.nightdream.events.OnAlarmStopped;
+import com.firebirdberlin.nightdream.models.SimpleTime;
 import com.firebirdberlin.nightdream.services.AlarmHandlerService;
 import com.firebirdberlin.nightdream.services.RadioStreamService;
-import com.firebirdberlin.nightdream.models.SimpleTime;
 import com.firebirdberlin.nightdream.viewmodels.AlarmClockViewModel;
+
+import java.util.function.Consumer;
 
 
 public class BottomPanelLayout extends FrameLayout {
@@ -56,6 +61,15 @@ public class BottomPanelLayout extends FrameLayout {
     private int textColor;
     public boolean isVisible = true;
     private SimpleTime nextAlarmTime = null;
+
+    public boolean isBlocking() {
+        return activePanel != Panel.NONE && getVisibility() == View.VISIBLE && getAlpha() > 0.05f;
+    }
+
+    public int getPanelHeight() {
+        int heightDp = Utility.hasLargeScreenHeight(context) ? 120 : 60;
+        return Utility.dpToPx(context, heightDp);
+    }
 
     final private Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable hidePanel = new Runnable() {
@@ -107,14 +121,17 @@ public class BottomPanelLayout extends FrameLayout {
         super(context, attrs);
         this.context = context;
         init();
-        view = new AlarmClock(context);
     }
 
     private void init() {
         this.self = this;
         setClipChildren(false);
+        view = new AlarmClock(context);
         AlarmClockViewModel.observeNextAlarm(context, nextAlarm -> {
             nextAlarmTime = nextAlarm;
+            if (view != null) {
+                view.updateTime(nextAlarm);
+            }
             if (nextAlarm != null) {
                 Log.d(TAG, "next alarm: " + nextAlarm);
 
@@ -132,9 +149,32 @@ public class BottomPanelLayout extends FrameLayout {
         });
     }
 
+    private final Consumer<Object> eventListener = event -> {
+        if (event instanceof OnAlarmStopped) {
+            post(() -> {
+                if (!isAttachedToWindow()) return;
+                if (RadioStreamService.isRunning) {
+                    Settings settings = new Settings(getContext());
+                    if (settings.keepRadioStreamRunning) {
+                        setActivePanel(Panel.WEB_RADIO);
+                    }
+                } else {
+                    setup();
+                }
+            });
+        }
+    };
+
+    @Override
+    public void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        AppEventBus.addListener(eventListener);
+    }
+
     @Override
     public void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        AppEventBus.removeListener(eventListener);
         handler.removeCallbacks(hidePanel);
         handler.removeCallbacks(reevaluatePanelRunnable);
         handler.removeCallbacks(showTickerAfterDelay);
@@ -226,14 +266,19 @@ public class BottomPanelLayout extends FrameLayout {
         if (RadioStreamService.isRunning) {
             return Panel.WEB_RADIO;
         }
+
         if (notifyForUpcomingAlarms && nextAlarmTime != null
                 && nextAlarmTime.getRemainingMillis() <= 60 * 60000) {
             return Panel.ALARM_CLOCK;
         }
-        if (rssEnabled && (tickerLayout != null || tickerDelayPassed)) {
+
+        if (rssEnabled && tickerDelayPassed) {
             return Panel.TICKER;
         }
-        return Panel.ALARM_CLOCK;
+        if (view != null && view.hasVisibleContent()) {
+            return Panel.ALARM_CLOCK;
+        }
+        return Panel.NONE;
     }
 
     public void hide() {
@@ -286,14 +331,9 @@ public class BottomPanelLayout extends FrameLayout {
         Log.d(TAG, "setup()");
         handler.removeCallbacks(showTickerAfterDelay);
         Panel panel = determineActivePanel();
+        Log.d(TAG, "panel determined to " + panel.name());
         if (panel == Panel.ALARM_CLOCK) {
             showAlarmView();
-            if (rssEnabled && tickerLayout == null && !tickerDelayPassed
-                    && !AlarmHandlerService.alarmIsRunning() && !RadioStreamService.isRunning
-                    && !(notifyForUpcomingAlarms && nextAlarmTime != null
-                    && nextAlarmTime.getRemainingMillis() <= 60 * 60000)) {
-                handler.postDelayed(showTickerAfterDelay, 30000L);
-            }
         } else if (panel == Panel.WEB_RADIO) {
             showWebRadioView();
         } else if (panel == Panel.TICKER) {
@@ -303,7 +343,31 @@ public class BottomPanelLayout extends FrameLayout {
             removeAllViews();
         }
         activePanel = panel;
-        show();
+
+        if (
+                rssEnabled && tickerLayout == null && !tickerDelayPassed
+                    && !AlarmHandlerService.alarmIsRunning() && !RadioStreamService.isRunning
+                    && (
+                        nextAlarmTime == null
+                            || (
+                                !(notifyForUpcomingAlarms
+                                    && nextAlarmTime.getRemainingMillis() <= 60 * 60000)
+                        )
+                )
+        ) {
+            Log.d(TAG, "showTickerAfterDelay in 30s");
+            handler.postDelayed(showTickerAfterDelay, 30000L);
+        }
+
+        if (activePanel == Panel.NONE) {
+            isVisible = false;
+            setClickable(false);
+            if (self != null) {
+                self.setAlpha(0.0f);
+            }
+        } else {
+            show();
+        }
         invalidate();
     }
 
@@ -325,6 +389,15 @@ public class BottomPanelLayout extends FrameLayout {
         removeAllViews();
         clearViews();
         webRadioLayout = new WebRadioLayout(context);
+
+        int height60dp = Utility.dpToPx(context, 60);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                height60dp
+        );
+        params.gravity = android.view.Gravity.BOTTOM;
+        webRadioLayout.setLayoutParams(params);
+
         setPadding(paddingHorizontal, 0, paddingHorizontal, 0);
         webRadioLayout.setCustomColor(accentColor, textColor);
         webRadioLayout.setUserInteractionObserver(userInteractionObserver);
@@ -336,6 +409,7 @@ public class BottomPanelLayout extends FrameLayout {
         Log.d(TAG, "showTickerView()");
 
         if (tickerLayout != null && tickerLayout.getParent() == this) {
+            tickerLayout.setLocked(locked);
             show();
             return;
         }
@@ -343,6 +417,7 @@ public class BottomPanelLayout extends FrameLayout {
         if (tickerLayout != null) {
             removeAllViews();
             addView(tickerLayout);
+            tickerLayout.setLocked(locked);
             show();
             return;
         }
@@ -350,6 +425,15 @@ public class BottomPanelLayout extends FrameLayout {
         clearViews();
 
         tickerLayout = new Ticker(context);
+        tickerLayout.setLocked(locked);
+
+        int height60dp = Utility.dpToPx(context, 60);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                height60dp
+        );
+        params.gravity = android.view.Gravity.BOTTOM;
+        tickerLayout.setLayoutParams(params);
 
         setPadding(paddingHorizontal, 0, paddingHorizontal, 0);
         addView(tickerLayout);
@@ -377,6 +461,7 @@ public class BottomPanelLayout extends FrameLayout {
         this.locked = locked;
         view.setLocked(locked);
         if (webRadioLayout != null) webRadioLayout.setLocked(locked);
+        if (tickerLayout != null) tickerLayout.setLocked(locked);
     }
 
     public AlarmClock getAlarmClock() {

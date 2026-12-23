@@ -69,6 +69,10 @@ public class AlarmClockView extends View {
     final private Handler handler = new Handler(Looper.getMainLooper());
     private final Context ctx;
     private final Paint paint = new Paint();
+    private final Paint.FontMetrics previewMetrics = new Paint.FontMetrics();
+    private final RectF previewBounds = new RectF();
+    private final DashPathEffect previewDash = new DashPathEffect(new float[]{20f, 40f}, 0f);
+    private String previewText = "";
     private final Rect alarmTimeRect = new Rect(0, 0, 0, 0);
     private HotCorner cornerLeft;
     private HotCorner cornerRight;
@@ -112,7 +116,7 @@ public class AlarmClockView extends View {
             if (isPowerNap() && isAlarmSet() && !alarmIsRunning()) {
                 postAlarmTime();
                 invalidate();
-                handler.postDelayed(powerNapTick, 1000);
+                handler.postDelayed(powerNapTick, nextNapTickDelay(time.getRemainingMillis()));
             }
         }
     };
@@ -224,10 +228,23 @@ public class AlarmClockView extends View {
         return false;
     }
 
+    static int calculateTimerMinutes(float x, float startX, float endX, boolean roundToFive) {
+        return calculateMinutes(x, startX, endX, 1, roundToFive ? 5 : 1);
+    }
+
     static int calculatePowerNapMinutes(float x, float startX, float endX) {
+        return calculateMinutes(x, startX, endX, 5, 5);
+    }
+
+    private static int calculateMinutes(float x, float startX, float endX, int min, int step) {
         float width = Math.max(1.0f, endX - startX);
         float progress = Math.max(0.0f, Math.min(1.0f, (x - startX) / width));
-        return 5 + Math.round(progress * 11) * 5;
+        return Math.max(min, Math.round((min + progress * (60 - min)) / step) * step);
+    }
+
+    static long nextNapTickDelay(long remainingMillis) {
+        if (remainingMillis <= 5 * 60000L) return 1000L;
+        return (remainingMillis - 1) % 60000L + 1;
     }
 
     private void calculatePowerNapTime(float x) {
@@ -446,23 +463,25 @@ public class AlarmClockView extends View {
         return false;
     }
 
+    // The guide separates horizontal hour selection from vertical minute selection.
+    private int previewLineY() {
+        return getHeight() - 2 * touch_zone_radius;
+    }
+
+    private int heightAboveGuide() {
+        return getRootView().getHeight() - getHeight() + previewLineY();
+    }
+
     private void XYtotime(float touchX, float touchY) {
         int w = getWidth() - 2 * touch_zone_radius;
-        int h = Utility.getDisplaySize(ctx).y - 2 * touch_zone_radius;
-
-        final boolean movingDown = (lastMoveEventY != null && touchY > lastMoveEventY);
-
+        int minuteRange = Math.max(1, heightAboveGuide());
+        final boolean movingDown = lastMoveEventY != null && touchY > lastMoveEventY;
         float x = Math.max(0.0f, touchX - touch_zone_radius);
-
-        // the coordinate is negative outside the view
-        float y = touchY * -1.f;
-
-        // separate hours from minutes
-        int separator = touch_zone_radius;
+        float aboveLine = previewLineY() - touchY;
 
         // adjust time in 5-minute intervals when dragging upwards, and 1-minute interval when dragging downwards.
         int roundTo = (movingDown) ? 1 : 5;
-        if (y > separator) {
+        if (aboveLine > 0) {
             lastHour = (int) (lastHourX / w * 24);
             int diffVal = to_range((int) ((x - lastHourX) / w * 8), -1, 1);
             lastHour = lastHour + diffVal;
@@ -472,7 +491,7 @@ public class AlarmClockView extends View {
             int hours = (int) (x / w * 24);
             lastHour = (hours >= 24) ? 23 : hours;
         }
-        int rawMins = (int) (((y - separator) / (h - separator) * 60)) / roundTo * roundTo;
+        int rawMins = (int) (aboveLine / minuteRange * 60) / roundTo * roundTo;
         int resultMins = movingDown ? Math.min(rawMins, lastMinSinceDragStart)
                               : Math.max(rawMins, lastMinSinceDragStart);
         lastMinSinceDragStart = resultMins; //save mins, but without going back from value 60 to 0
@@ -493,6 +512,10 @@ public class AlarmClockView extends View {
         time.second = second;
         time.soundUri = Settings.getDefaultAlarmTone(ctx);
         time.radioStationIndex = Settings.getDefaultRadioStation(ctx);
+        String formatted = Utility.getTimeFormatted(ctx, time.getCalendar());
+        previewText = isPowerNapMode()
+                ? String.format(Locale.US, "+%d min - %s", currentNapMinutes, formatted)
+                : formatted;
         postAlarmTime();
     }
 
@@ -504,25 +527,25 @@ public class AlarmClockView extends View {
         paint.setColorFilter(customColorFilter);
 
         int w = getWidth();
-        int maxHeight = Utility.dpToPx(getContext(), 60);
-        int h = Math.min(getHeight(), maxHeight);
+        int viewHeight = getHeight();
+        int hotCornerHeight = Utility.dpToPx(getContext(), 60);
 
         // touch zones
-        touch_zone_radius = Math.min(w, h);
+        touch_zone_radius = Math.min(w, hotCornerHeight);
         quiet_zone_size = touch_zone_radius / 4;
 
         if (useAlarmStopSlider && alarmIsRunning()) {
-            drawSlider(canvas, w, h);
+            drawSlider(canvas, w, hotCornerHeight, viewHeight);
         } else {
             if (showLeftCorner()) {
-                cornerLeft.setCenter(paddingHorizontal, h);
+                cornerLeft.setCenter(paddingHorizontal, viewHeight);
                 cornerLeft.setRadius(touch_zone_radius);
                 cornerLeft.setActive(FingerDown);
                 cornerLeft.draw(canvas, paint);
 
             }
             if (showRightCorner()) {
-                cornerRight.setCenter(w - paddingHorizontal, h);
+                cornerRight.setCenter(w - paddingHorizontal, viewHeight);
                 cornerRight.setRadius(touch_zone_radius);
                 cornerRight.setIconResource(
                         getResources(),
@@ -533,90 +556,66 @@ public class AlarmClockView extends View {
             }
         }
 
-        if (userChangesAlarmTime) {
-            paint.setColor(Color.WHITE);
-            paint.setStrokeWidth(6.f);
-            paint.setStrokeMiter(10.f);
-            paint.setPathEffect(new DashPathEffect(new float[]{20f, 40f}, 0f));
-
-            canvas.drawLine(
-                    0.f,
-                    -1.f * maxHeight,
-                    (float) w,
-                    -1.f * maxHeight,
-                    paint
-            );
-
-            if (time != null) {
-                paint.setStyle(Paint.Style.FILL);
-                paint.setTextSize(Utility.dpToPx(getContext(), 24));
-                paint.setTextAlign(Paint.Align.CENTER);
-                String timeStr = Utility.getTimeFormatted(ctx, time.getCalendar());
-                boolean powerNapMode = isPowerNapMode();
-                String displayText;
-                if (powerNapMode) {
-                    displayText = String.format(Locale.US, "+%d min - %s", currentNapMinutes, timeStr);
-                    paint.setTextSize(getResources().getDimension(R.dimen.power_nap_slider_text_size));
-                } else {
-                    displayText = timeStr;
-                }
-
-                float paddingH = Utility.dpToPx(getContext(), 20);
-                float paddingV = Utility.dpToPx(getContext(), 10);
-                float textWidth = paint.measureText(displayText);
-                float availableWidth = w - 2 * (paddingH + paddingV);
-                if (powerNapMode && availableWidth > 0 && textWidth > availableWidth) {
-                    paint.setTextSize(paint.getTextSize() * availableWidth / textWidth);
-                    textWidth = paint.measureText(displayText);
-                }
-                Paint.FontMetrics fm = paint.getFontMetrics();
-                float textHeight = fm.descent - fm.ascent;
-
-                float centerX = w / 2.0f;
-                float centerY = -1.f * maxHeight - Utility.dpToPx(getContext(), 20);
-
-                if (powerNapMode) {
-                    centerY = Math.min(centerY, -maxHeight - fm.descent - 2 * paddingV);
-                }
-
-                RectF pillRect = new RectF(
-                        centerX - (textWidth / 2.0f) - paddingH,
-                        centerY + fm.ascent - paddingV,
-                        centerX + (textWidth / 2.0f) + paddingH,
-                        centerY + fm.descent + paddingV
-                );
-
-                float cornerRadius = textHeight / 2.0f + paddingV;
-
-                // Draw semi-transparent dark rounded pill background (#99000000)
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(Color.parseColor("#99000000"));
-                canvas.drawRoundRect(pillRect, cornerRadius, cornerRadius, paint);
-
-                // Subtle white highlight border
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(2.0f);
-                paint.setColor(Color.WHITE);
-                paint.setAlpha(50);
-                canvas.drawRoundRect(pillRect, cornerRadius, cornerRadius, paint);
-
-                // Draw text with shadow
-                paint.setStyle(Paint.Style.FILL);
-                paint.setAlpha(255);
-                paint.setShadowLayer(8f, 2f, 2f, Color.BLACK);
-                canvas.drawText(displayText, centerX, centerY, paint);
-                paint.clearShadowLayer();
-            }
+        if (userChangesAlarmTime && time != null) {
+            drawTimePreview(canvas, w);
         }
     }
 
-    private void drawSlider(Canvas canvas, int w, int h) {
+    private void drawTimePreview(@NonNull Canvas canvas, int width) {
+        int lineY = previewLineY();
+        float padding = Utility.dpToPx(ctx, 10);
+        float availableWidth = width - 6 * padding;
+        float availableHeight = heightAboveGuide() - 4 * padding;
+        if (availableWidth <= 0 || availableHeight <= 0) return;
+
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTextSize(isPowerNapMode()
+                ? getResources().getDimension(R.dimen.power_nap_slider_text_size)
+                : Utility.dpToPx(ctx, 24));
+        paint.getFontMetrics(previewMetrics);
+        float scale = Math.min(availableWidth / paint.measureText(previewText),
+                availableHeight / (previewMetrics.descent - previewMetrics.ascent));
+        if (scale < 1f) {
+            paint.setTextSize(paint.getTextSize() * scale);
+            paint.getFontMetrics(previewMetrics);
+        }
+
+        float centerX = width / 2f;
+        float halfWidth = paint.measureText(previewText) / 2f + 2 * padding;
+        float baseline = lineY - previewMetrics.descent - 2 * padding;
+        previewBounds.set(centerX - halfWidth, baseline + previewMetrics.ascent - padding,
+                centerX + halfWidth, baseline + previewMetrics.descent + padding);
+        float radius = previewBounds.height() / 2f;
+
+        paint.setColor(Color.WHITE);
+        paint.setStrokeWidth(6f);
+        paint.setPathEffect(previewDash);
+        canvas.drawLine(0, lineY, width, lineY, paint);
+        paint.setPathEffect(null);
+
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0x99000000);
+        canvas.drawRoundRect(previewBounds, radius, radius, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2f);
+        paint.setColor(Color.WHITE);
+        paint.setAlpha(50);
+        canvas.drawRoundRect(previewBounds, radius, radius, paint);
+
+        paint.setStyle(Paint.Style.FILL);
+        paint.setAlpha(255);
+        paint.setShadowLayer(8f, 2f, 2f, Color.BLACK);
+        canvas.drawText(previewText, centerX, baseline, paint);
+        paint.clearShadowLayer();
+    }
+
+    private void drawSlider(Canvas canvas, int w, int sliderHeight, int viewHeight) {
         int maxSliderWidth = Utility.dpToPx(getContext(), 400);
         float actualSliderWidth = Math.min(w, maxSliderWidth);
         float sliderLeft = (w - actualSliderWidth) / 2;
 
-        float handleRadius = h * 0.8f / 2.0f;
-        float centerY = h / 2.0f;
+        float handleRadius = sliderHeight * 0.8f / 2.0f;
+        float centerY = viewHeight - (sliderHeight / 2.0f);
         float centerX = w / 2.0f;
 
         // Draw Engraved Pill Background
@@ -647,7 +646,7 @@ public class AlarmClockView extends View {
         // Draw labels with soft text drop-shadow
         paint.setStyle(Paint.Style.FILL);
         paint.setAlpha(255);
-        paint.setTextSize(h / 3.2f);
+        paint.setTextSize(sliderHeight / 3.2f);
         paint.setTextAlign(Paint.Align.LEFT);
         float labelY = centerY + (paint.getTextSize() / 3.0f); // Center vertically
         float trackPadding = sliderLeft + handleRadius + 20;
@@ -667,6 +666,10 @@ public class AlarmClockView extends View {
         paint.setAlpha(blinkStateOn ? 255 : 200);
         canvas.drawCircle(clampedHandleX, centerY, handleRadius - 4, paint);
         paint.setColorFilter(null);
+    }
+
+    boolean hasVisibleContent() {
+        return alarmIsRunning() || showAlarmTime() || showLeftCorner() || showRightCorner();
     }
 
     private boolean showAlarmTime() {
@@ -961,70 +964,27 @@ public class AlarmClockView extends View {
             }
         }
 
+        private void drawLayer(Canvas canvas, Paint paint, int size) {
+            // Extend the other three corners offscreen so each layer has a continuous fill.
+            boolean left = position == Position.LEFT;
+            float x1 = left ? -size : center.x - size;
+            float x2 = left ? center.x + size : getWidth() + size;
+            float verticalRadius = size - (radius - size) / 2f;
+            canvas.drawRoundRect(x1, center.y - size, x2, center.y + size,
+                    size, verticalRadius, paint);
+        }
+
         void draw(Canvas canvas, Paint paint) {
-            if (position == Position.LEFT) {
-                paint.setColor(Color.WHITE);
-                paint.setAlpha((activated) ? 255 : 153);
-                RectF oval = new RectF(
-                        center.x - radius, center.y - radius,
-                        center.x + radius, center.y + radius
-                );
-                canvas.drawArc(oval, 270, 90, true, paint);
-                canvas.drawRect(center.x, center.y, center.x + radius, center.y + radius, paint);
-                canvas.drawRect(0, 0, center.x, center.y, paint);
+            paint.setColor(Color.WHITE);
+            paint.setAlpha(activated ? 255 : 153);
+            drawLayer(canvas, paint, radius);
 
-                paint.setColor(Color.BLACK);
-                int diff = radius - radius2;
-                oval = new RectF(
-                        center.x - radius2, center.y - radius2,
-                        center.x + radius2, center.y + radius2 - diff
-                );
-                canvas.drawArc(oval, 270, 90, true, paint);
-                canvas.drawRect(center.x, center.y - diff, center.x + radius2, center.y + radius2, paint);
-                canvas.drawRect(0, diff, center.x, center.y, paint);
+            paint.setColor(Color.BLACK);
+            drawLayer(canvas, paint, radius2);
 
-                paint.setColor(Color.WHITE);
-                paint.setAlpha((activated) ? 153 : 102);
-                diff = radius - radius3;
-                oval = new RectF(
-                        center.x - radius3, center.y - radius3,
-                        center.x + radius3, center.y + radius3 - diff
-                );
-                canvas.drawArc(oval, 270, 90, true, paint);
-                canvas.drawRect(center.x, center.y - (radius2 - radius3), center.x + radius3, center.y + radius3, paint);
-                canvas.drawRect(0, diff, center.x, center.y, paint);
-            } else if (position == Position.RIGHT) {
-                paint.setColor(Color.WHITE);
-                paint.setAlpha((activated) ? 255 : 153);
-                RectF oval = new RectF(
-                        center.x - radius, center.y - radius,
-                        center.x + radius, center.y + radius
-                );
-                canvas.drawArc(oval, 180, 90, true, paint);
-                canvas.drawRect(center.x, center.y, center.x - radius, center.y + radius, paint);
-                canvas.drawRect(center.x, 0, center.x + radius, center.y, paint);
-
-                paint.setColor(Color.BLACK);
-                int diff = radius - radius2;
-                oval = new RectF(
-                        center.x - radius2, center.y - radius2,
-                        center.x + radius2, center.y + radius2 - diff
-                );
-                canvas.drawArc(oval, 180, 90, true, paint);
-                canvas.drawRect(center.x, center.y - diff, center.x - radius2, center.y + radius2, paint);
-                canvas.drawRect(center.x, diff, center.x + radius, center.y, paint);
-
-                paint.setColor(Color.WHITE);
-                paint.setAlpha((activated) ? 153 : 102);
-                diff = radius - radius3;
-                oval = new RectF(
-                        center.x - radius3, center.y - radius3,
-                        center.x + radius3, center.y + radius3 - diff
-                );
-                canvas.drawArc(oval, 180, 90, true, paint);
-                canvas.drawRect(center.x, center.y - (radius2 - radius3), center.x - radius3, center.y + radius3, paint);
-                canvas.drawRect(center.x, diff, center.x + radius, center.y, paint);
-            }
+            paint.setColor(Color.WHITE);
+            paint.setAlpha(activated ? 153 : 102);
+            drawLayer(canvas, paint, radius3);
 
             ColorFilter filter = paint.getColorFilter();
             paint.setColorFilter(colorFilter);

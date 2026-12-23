@@ -21,6 +21,7 @@ package com.firebirdberlin.nightdream;
 import android.animation.LayoutTransition;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
+import android.app.TimePickerDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
@@ -44,6 +45,7 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.content.ContextCompat;
 
+import com.firebirdberlin.nightdream.events.AppEventBus;
 import com.firebirdberlin.nightdream.events.OnAlarmEntryChanged;
 import com.firebirdberlin.nightdream.events.OnAlarmEntryDeleted;
 import com.firebirdberlin.nightdream.models.SimpleTime;
@@ -53,10 +55,6 @@ import com.firebirdberlin.nightdream.services.SqliteIntentService;
 import com.firebirdberlin.nightdream.ui.AlarmClockLayout;
 import com.firebirdberlin.radiostreamapi.models.FavoriteRadioStations;
 import com.google.android.material.snackbar.Snackbar;
-import com.wdullaer.materialdatetimepicker.time.TimePickerDialog;
-import com.wdullaer.materialdatetimepicker.time.TimePickerDialog.OnTimeSetListener;
-
-import com.firebirdberlin.nightdream.events.AppEventBus;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -237,7 +235,13 @@ public class SetAlarmClockActivity extends BillingHelperActivity {
 
     private void showTimePicker(int hour, int min, boolean recurring, final Long entry_id) {
         final Context context = this;
-        OnTimeSetListener listener = (view, selectedHour, selectedMinute, selectedSecond) -> {
+        TimePickerDialog mTimePicker = new TimePickerDialog(
+                context, R.style.DialogTheme,
+                (timePicker, selectedHour, selectedMinute) -> {
+                    // Bug Android 4.1: Dialog is submitted twice
+                    // >> ignore second call to this method.
+                    if (!timePicker.isShown()) return;
+
                     SimpleTime entry = null;
                     boolean isNew = (entry_id == null);
                     if (isNew) {
@@ -272,12 +276,12 @@ public class SetAlarmClockActivity extends BillingHelperActivity {
                         }
                     }
                     WakeUpReceiver.schedule(context, db);
-                };
-        TimePickerDialog timePicker = TimePickerDialog.newInstance(
-                listener, hour, min, Utility.is24HourFormat(context));
-        timePicker.setVersion(TimePickerDialog.Version.VERSION_1);
-        timePicker.setThemeDark(true);
-        timePicker.show(getSupportFragmentManager(), "timePicker");
+                },
+                hour, min, Utility.is24HourFormat(context));
+        // fix broken dialog appearance on some devices
+        mTimePicker.setTitle(null);
+        mTimePicker.getWindow().setBackgroundDrawableResource(R.drawable.border_dialog);
+        mTimePicker.show();
     }
 
     private void showDatePicker(long timestamp, final Long entry_id) {

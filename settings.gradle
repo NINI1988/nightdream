@@ -2,7 +2,11 @@ pluginManagement {
     repositories {
         mavenLocal()
         google()
-        mavenCentral()
+        mavenCentral {
+            content {
+                excludeGroup('org.gradle.toolchains.foojay-resolver-convention')
+            }
+        }
         gradlePluginPortal()
     }
 }

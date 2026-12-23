@@ -219,7 +219,6 @@ public class NightDreamActivity extends BillingHelperActivity
         }
     };
     private final LocationListener locationListener = new LocationListener() {
-
         @Override
         public void onLocationChanged(@NonNull final Location location) {
             if ((mySettings.getLocation().getLongitude() != location.getLongitude()) ||
@@ -551,6 +550,7 @@ public class NightDreamActivity extends BillingHelperActivity
     @Override
     public void onResume() {
         super.onResume();
+        MNotificationListener.setAppInForeground(true);
         Log.i(TAG, "onResume()");
         prevConfig = new Configuration(getResources().getConfiguration());
 
@@ -638,6 +638,7 @@ public class NightDreamActivity extends BillingHelperActivity
 
     protected void onPause() {
         super.onPause();
+        MNotificationListener.setAppInForeground(false);
         Log.i(TAG, "onPause()");
         setVolumeControlStream(AudioManager.USE_DEFAULT_STREAM_TYPE);
 
@@ -725,10 +726,12 @@ public class NightDreamActivity extends BillingHelperActivity
 
     @Override
     public boolean onTouch(View view, MotionEvent e) {
+        boolean handled = mGestureDetector.onTouchEvent(e);
+        if (nightDreamUI.handleVolumeSwipe(view, e)) return true;
         if (e.getAction() == MotionEvent.ACTION_UP) {
             view.performClick();
         }
-        return mGestureDetector.onTouchEvent(e) || nightDreamUI.onTouch(view, e);
+        return handled || nightDreamUI.onTouch(view, e);
     }
 
     // click on the settings icon
@@ -831,8 +834,10 @@ public class NightDreamActivity extends BillingHelperActivity
     }
 
     private void setupAlarmClockIcon() {
-        alarmClockIcon.setVisibility(View.VISIBLE);
-        Utility.setIconSize(this, alarmClockIcon);
+        if (alarmClockIcon != null) {
+            alarmClockIcon.setVisibility(View.VISIBLE);
+            Utility.setIconSize(this, alarmClockIcon);
+        }
     }
 
     private void setupNotificationActivityIcon() {

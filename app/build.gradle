@@ -51,8 +51,8 @@ android {
         applicationId "io.github.nini1988.nightdream"
         minSdk 24
         targetSdk 37
-        versionCode 369
-        versionName "2.11.47"
+        versionCode 372
+        versionName "2.11.50"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "String", "API_KEY_OWM", "\""+getApiKeyOWM()+"\""
@@ -130,7 +130,6 @@ dependencies {
     implementation 'androidx.media3:media3-exoplayer-hls:1.11.1'
     implementation 'com.google.android.flexbox:flexbox:3.0.0'
     implementation 'com.google.android.material:material:1.14.0'
-    implementation 'com.wdullaer:materialdatetimepicker:4.2.3'
     implementation 'com.google.code.gson:gson:2.15.0'
 
     // Third-party Libraries

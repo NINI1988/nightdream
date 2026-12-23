@@ -37,7 +37,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 public class WeatherPreferenceFragment extends PreferenceFragmentCompat {
     public static final String PREFS_KEY = "NightDream preferences";
-    public static final String TAG = "WeatherPreferenceFragment";
+    public static final String TAG = WeatherPreferenceFragment.class.getSimpleName();
 
     Settings settings = null;
 
@@ -118,6 +118,13 @@ public class WeatherPreferenceFragment extends PreferenceFragmentCompat {
                 prefAttribution.setIntent(intent);
                 prefAttribution.setTitle("Powered by Met.no");
                 prefAttribution.setSummary("https://met.no/");
+                break;
+            }
+            case "4": {
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://open-meteo.com/"));
+                prefAttribution.setIntent(intent);
+                prefAttribution.setTitle("Powered by Open-Meteo");
+                prefAttribution.setSummary("https://open-meteo.com/");
                 break;
             }
         }

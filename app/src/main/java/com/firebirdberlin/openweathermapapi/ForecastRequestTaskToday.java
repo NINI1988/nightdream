@@ -33,7 +33,7 @@ import com.firebirdberlin.openweathermapapi.models.WeatherEntry;
 
 public class ForecastRequestTaskToday {
 
-    private static final String TAG = "ForecastRequestTask";
+    private static final String TAG = ForecastRequestTaskToday.class.getSimpleName();
     private static final ExecutorService executorService = Executors.newFixedThreadPool(4);
     private static final Handler mainThreadHandler = new Handler(Looper.getMainLooper());
 
@@ -69,6 +69,9 @@ public class ForecastRequestTaskToday {
                             break;
                         case MET_NO:
                             weatherEntry = MetNoApi.fetchCurrentWeatherData(context, city);
+                            break;
+                        case OPEN_METEO:
+                            weatherEntry = OpenMeteoApi.fetchCurrentWeatherData(context, city);
                             break;
                         case OPEN_WEATHER_MAP:
                         default:

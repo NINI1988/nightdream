@@ -135,6 +135,7 @@ public class Settings {
     public boolean radioStreamRequireWiFi = false;
     public boolean radioStreamActivateWiFi = false;
     public int radioStreamWifiAfterAlarm = 1;
+    public static final String RADIO_AD_VOLUME = "radio_ad_volume";
     public boolean keepRadioStreamRunning = true;
     private boolean scheduledAutoStartEnabled = false;
     public boolean scheduledAutoStartChargerRequired = true;

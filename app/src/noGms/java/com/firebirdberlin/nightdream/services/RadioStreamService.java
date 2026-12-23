@@ -25,6 +25,7 @@ import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
@@ -42,6 +43,7 @@ import android.webkit.URLUtil;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -52,10 +54,12 @@ import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.Metadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.extractor.metadata.icy.IcyInfo;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaStyleNotificationHelper;
 
@@ -83,6 +87,9 @@ import com.firebirdberlin.radiostreamapi.PlaylistRequestTask;
 import com.firebirdberlin.radiostreamapi.models.FavoriteRadioStations;
 import com.firebirdberlin.radiostreamapi.models.PlaylistInfo;
 import com.firebirdberlin.radiostreamapi.models.RadioStation;
+
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
 
 @OptIn(markerClass = UnstableApi.class)
 public class RadioStreamService extends Service implements HttpStatusCheckTask.AsyncResponse,
@@ -153,7 +160,20 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             startFallbackAlarm();
         }
     };
+    private static final long AD_VOLUME_TIMEOUT_MS = 5 * 60_000L;
+    private static final Pattern ICY_AD_ID = Pattern.compile(
+            "(?:^|;)\\s*AdCreativeId\\s*=\\s*'\\s*[^'\\s][^']*'\\s*(?:;|$)",
+            Pattern.CASE_INSENSITIVE);
     private float currentVolume = 0.f;
+    private boolean adTitle;
+    private long adVolumeEndPosition = -1;
+    private final Runnable adVolumeTimeout = this::scheduleAdVolumeTimeout;
+    private final SharedPreferences.OnSharedPreferenceChangeListener adVolumePreferenceListener =
+            (preferences, key) -> {
+                if (Settings.RADIO_AD_VOLUME.equals(key)) {
+                    applyPlayerVolume();
+                }
+            };
     private final VolumeControl.FadeInState fadeInState = new VolumeControl.FadeInState();
     private int currentStreamVolume = -1;
     private HttpStatusCheckTask statusCheckTask = null;
@@ -168,7 +188,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             }
             currentVolume -= 0.01f;
             if (currentVolume > 0.) {
-                exoPlayer.setVolume(currentVolume);
+                applyPlayerVolume();
                 handler.postDelayed(fadeOut, 50);
             } else {
                 stop(getApplicationContext());
@@ -238,7 +258,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         }
         service.handler.removeCallbacks(service.fadeIn);
         service.currentVolume = 1.f;
-        service.exoPlayer.setVolume(1.f);
+        service.applyPlayerVolume();
         service.fadeInState.cancel();
     }
 
@@ -348,7 +368,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             currentVolume += 0.01f;
             if (currentVolume <= maxVolumePercent / 100.) {
                 //Log.i(TAG, "volume: " + currentVolume);
-                exoPlayer.setVolume(currentVolume);
+                applyPlayerVolume();
                 handler.postDelayed(fadeIn, fadeInDelay);
             }
         }
@@ -357,6 +377,8 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     @Override
     public void onCreate() {
         Log.d(TAG, "onCreate() called.");
+        getSharedPreferences(Settings.PREFS_KEY, MODE_PRIVATE)
+                .registerOnSharedPreferenceChangeListener(adVolumePreferenceListener);
         vibrator = new VibrationHandler(this);
 
         startForeground();
@@ -684,6 +706,8 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     public void onDestroy() {
         cancelFaviconRequest();
         Log.d(TAG, "onDestroy() called.");
+        getSharedPreferences(Settings.PREFS_KEY, MODE_PRIVATE)
+                .unregisterOnSharedPreferenceChangeListener(adVolumePreferenceListener);
         destroyed = true;
         boolean startLocalAlarm = fallbackRequested;
         SimpleTime localAlarmTime = alarmTime;
@@ -837,6 +861,57 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         }
     }
 
+    private void applyPlayerVolume() {
+        if (exoPlayer == null) return;
+        float multiplier = 1.f;
+        if (adVolumeEndPosition >= 0) {
+            int percent = getSharedPreferences(Settings.PREFS_KEY, MODE_PRIVATE)
+                    .getInt(Settings.RADIO_AD_VOLUME, 100);
+            multiplier = Math.max(0, Math.min(100, percent)) / 100.f;
+        }
+        exoPlayer.setVolume(currentVolume * multiplier);
+    }
+
+    private void resetAdVolume() {
+        adTitle = false;
+        adVolumeEndPosition = -1;
+        handler.removeCallbacks(adVolumeTimeout);
+        applyPlayerVolume();
+    }
+
+    private void scheduleAdVolumeTimeout() {
+        handler.removeCallbacks(adVolumeTimeout);
+        if (adVolumeEndPosition < 0 || exoPlayer == null || !exoPlayer.isPlaying()) return;
+
+        long remaining = adVolumeEndPosition - exoPlayer.getCurrentPosition();
+        if (remaining > 0) {
+            handler.postDelayed(adVolumeTimeout, remaining);
+        } else {
+            adVolumeEndPosition = -1;
+            applyPlayerVolume();
+        }
+    }
+
+    static boolean isIcyAdvertisement(@Nullable String title, @NonNull byte[] metadata) {
+        return (title != null && "Werbung".equalsIgnoreCase(title.trim()))
+                || ICY_AD_ID.matcher(new String(metadata, StandardCharsets.UTF_8)).find();
+    }
+
+    private void updateAdVolume(@NonNull IcyInfo info) {
+        boolean advertisement = isIcyAdvertisement(info.title, info.rawMetadata);
+        if (!advertisement && Utility.isEmpty(info.title)) return;
+        if (!advertisement) {
+            if (adTitle) {
+                resetAdVolume();
+            }
+        } else if (!adTitle && exoPlayer != null) {
+            adTitle = true;
+            adVolumeEndPosition = exoPlayer.getCurrentPosition() + AD_VOLUME_TIMEOUT_MS;
+            applyPlayerVolume();
+            scheduleAdVolumeTimeout();
+        }
+    }
+
     private void playStream() {
         Log.i(TAG, "playStream() " + streamURL);
 
@@ -872,6 +947,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                 public void onIsPlayingChanged(boolean isPlaying) {
                     Log.d(TAG, "onIsPlayingChanged() isPlaying: " + isPlaying);
                     handlePlaybackActivity(isPlaying);
+                    scheduleAdVolumeTimeout();
 
                     if (isPlaying) {
                         Log.d(TAG, "onIsPlayingChanged: Play");
@@ -906,6 +982,25 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                 }
 
                 @Override
+                public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
+                    resetAdVolume();
+                }
+
+                @Override
+                public void onMetadata(@NonNull Metadata metadata) {
+                    if (exoPlayer == null) return;
+                    MediaItem item = exoPlayer.getCurrentMediaItem();
+                    if (item == null || item.localConfiguration == null
+                            || !streamURL.equals(item.localConfiguration.uri.toString())) return;
+
+                    for (int i = 0; i < metadata.length(); i++) {
+                        if (metadata.get(i) instanceof IcyInfo) {
+                            updateAdVolume((IcyInfo) metadata.get(i));
+                        }
+                    }
+                }
+
+                @Override
                 public void onMediaMetadataChanged(@NonNull MediaMetadata metadata) {
                     Log.i(TAG, "onMediaMetadataChanged:" + metadata.title);
                     mediaMetaData = metadata;
@@ -917,7 +1012,8 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             });
 
             Log.d(TAG, "exoPlayer.play()");
-            exoPlayer.setVolume(0);
+            currentVolume = 0.f;
+            applyPlayerVolume();
             exoPlayer.setPlayWhenReady(true);
             enableMediaSession();
             exoPlayer.play();
@@ -992,6 +1088,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     @SuppressWarnings("deprecation")
     private void stopPlaying(boolean preserveTimers) {
         Log.d(TAG, "stopPlaying()");
+        handler.removeCallbacks(adVolumeTimeout);
         releaseAlarmFocus();
 
         if (playlistPlayback != null) {
@@ -1017,6 +1114,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             NotificationManagerCompat notificationManager = NotificationManagerCompat.from(this);
             notificationManager.cancel(NOTIFY_ID);
         }
+        resetAdVolume();
 
         if (vibrator != null) {
             vibrator.stopVibration();

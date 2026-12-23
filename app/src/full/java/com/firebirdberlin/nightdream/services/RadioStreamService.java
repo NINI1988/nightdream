@@ -195,6 +195,10 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         return radioStationIndex;
     }
 
+    public static void stopFadeInForVolumeControl(int stream) {
+        // Manual fade-in cancellation is implemented by the noGms player.
+    }
+
     public static RadioStation getCurrentRadioStation() {
         if (streamingMode != StreamingMode.RADIO) {
             return null;

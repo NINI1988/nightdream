@@ -56,6 +56,7 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.ScaleGestureDetector.OnScaleGestureListener;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.View.OnClickListener;
 import android.view.ViewStub;
 import android.view.Window;
@@ -84,6 +85,7 @@ import com.firebirdberlin.nightdream.MNotificationListener;
 import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
+import com.firebirdberlin.nightdream.VolumeControl;
 import com.firebirdberlin.nightdream.events.AppEventBus;
 import com.firebirdberlin.nightdream.events.OnAlarmStarted;
 import com.firebirdberlin.nightdream.events.OnAlarmStopped;
@@ -181,7 +183,11 @@ public class NightDreamUI {
     private int lastPointerCount = 0;
     private float lastThreeFingerX = 0f;
     private float lastThreeFingerY = 0f;
-    private float volumeScrollAccumulator = 0f;
+    private VolumeControl volumeSwipe;
+    private AudioManager volumeAudio;
+    private int volumeStream;
+    private int volumeMax;
+    private boolean volumeSwipeConsumed;
     private final Settings settings;
     private final Window window;
     private final Runnable fadeClock = new Runnable() {
@@ -436,46 +442,11 @@ public class NightDreamUI {
             }
 
             @Override
-            public boolean onDown(@NonNull MotionEvent e) {
-                volumeScrollAccumulator = 0f;
-                return false;
-            }
-
-            @Override
             public boolean onScroll(MotionEvent e1, @NonNull MotionEvent e2, float distanceX, float distanceY) {
                 Log.d(TAG, "onScroll");
                 if (clockLayoutContainer == null || brightnessProgress == null) return false;
 
                 Point size = Utility.getDisplaySize(mContext);
-                boolean isAudioActive = RadioStreamService.isRunning || AlarmService.isRunning;
-                if (isAudioActive && e1 != null && e1.getX() > size.x * 0.75f
-                        && Math.abs(distanceY) > Math.abs(distanceX)) {
-                    AudioManager audio =
-                            (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
-                    if (audio != null) {
-                        int streamType = AlarmService.isRunning ? AudioManager.STREAM_ALARM :
-                                (RadioStreamService.currentStreamType
-                                        != AudioManager.USE_DEFAULT_STREAM_TYPE
-                                        ? RadioStreamService.currentStreamType
-                                        : AudioManager.STREAM_MUSIC);
-                        int maxVol = audio.getStreamMaxVolume(streamType);
-                        if (maxVol > 0) {
-                            float stepThreshold = size.y / (float) maxVol;
-                            volumeScrollAccumulator += distanceY;
-                            int steps = (int) (volumeScrollAccumulator / stepThreshold);
-                            if (steps != 0) {
-                                volumeScrollAccumulator -= steps * stepThreshold;
-                                int currentVol = audio.getStreamVolume(streamType);
-                                int newVol = Math.min(maxVol, Math.max(0, currentVol + steps));
-                                audio.setStreamVolume(
-                                        streamType, newVol, AudioManager.FLAG_SHOW_UI
-                                );
-                            }
-                            return true;
-                        }
-                    }
-                }
-
                 if (brightnessProgress.getVisibility() == View.VISIBLE) {
                     clockLayoutContainer.getLocationInWindow(rect);
                     int barBottom = Math.max(rect[1], Utility.dpToPx(mContext, 32));
@@ -2020,6 +1991,75 @@ public class NightDreamUI {
                     unlockHint.setY(location[1] + menuIcon.getHeight());
                 }
         );
+    }
+
+    public boolean handleVolumeSwipe(@NonNull View view, @NonNull MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            volumeSwipeConsumed = false;
+            startVolumeSwipe(view, event);
+            return false;
+        }
+        if (volumeSwipe == null) return volumeSwipeConsumed;
+        if (locked || shallMoveClock || event.getPointerCount() != 1
+                || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            volumeSwipe = null;
+            return volumeSwipeConsumed;
+        }
+        if (action != MotionEvent.ACTION_MOVE) return volumeSwipeConsumed;
+
+        int steps = volumeSwipe.move(event.getX(), event.getY());
+        if (!volumeSwipe.isActive()) return false;
+        if (!volumeSwipeConsumed) {
+            volumeSwipeConsumed = true;
+            MotionEvent cancel = MotionEvent.obtain(event);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            onTouch(view, cancel);
+            cancel.recycle();
+        }
+        if (steps != 0 && volumeStream == getVolumeSwipeStream()) {
+            applyVolumeSteps(steps);
+        }
+        return true;
+    }
+
+    private void startVolumeSwipe(View view, MotionEvent event) {
+        volumeSwipe = null;
+        int width = view.getWidth();
+        int height = view.getHeight();
+        int topInset = Utility.dpToPx(mContext, 48);
+        if (locked || shallMoveClock || width <= 0 || height <= 0
+                || event.getX() < width * 0.75f || event.getY() < topInset) return;
+
+        volumeAudio = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
+        if (volumeAudio == null) return;
+        volumeStream = getVolumeSwipeStream();
+        volumeMax = volumeAudio.getStreamMaxVolume(volumeStream);
+        if (volumeMax <= 0) return;
+
+        volumeSwipe = new VolumeControl(event.getX(), event.getY(), width, width * 0.25f,
+                topInset, ViewConfiguration.get(mContext).getScaledTouchSlop(),
+                height / (float) volumeMax);
+    }
+
+    private int getVolumeSwipeStream() {
+        if (AlarmService.isRunning) return AudioManager.STREAM_ALARM;
+        if (RadioStreamService.isRunning
+                && RadioStreamService.currentStreamType != AudioManager.USE_DEFAULT_STREAM_TYPE) {
+            return RadioStreamService.currentStreamType;
+        }
+        return AudioManager.STREAM_MUSIC;
+    }
+
+    private void applyVolumeSteps(int steps) {
+        RadioStreamService.stopFadeInForVolumeControl(volumeStream);
+        int current = volumeAudio.getStreamVolume(volumeStream);
+        int target = Math.min(volumeMax, Math.max(0, current + steps));
+        try {
+            volumeAudio.setStreamVolume(volumeStream, target, AudioManager.FLAG_SHOW_UI);
+        } catch (SecurityException e) {
+            Log.w(TAG, "System denied stream volume change", e);
+        }
     }
 
     public boolean onTouch(View view, MotionEvent e) {

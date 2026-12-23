@@ -219,16 +219,15 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         return radioStationIndex;
     }
 
-    public static void stopFadeInForVolumeControl() {
+    public static void stopFadeInForVolumeControl(int stream) {
         RadioStreamService service = mRadioStreamService;
-        if (service == null || service.exoPlayer == null || !service.fadeInState.shouldFadeIn()) {
+        if (!isRunning || stream != currentStreamType || service == null
+                || service.exoPlayer == null || !service.fadeInState.shouldFadeIn()) {
             return;
         }
 
         AudioManager audio = (AudioManager) service.getSystemService(Context.AUDIO_SERVICE);
         if (audio == null) return;
-        service.handler.removeCallbacks(service.fadeIn);
-        int stream = AudioManager.STREAM_MUSIC;
         int volume = audio.getStreamVolume(stream);
         try {
             audio.setStreamVolume(stream,
@@ -237,6 +236,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             Log.w(TAG, "System denied stream volume change", e);
             return;
         }
+        service.handler.removeCallbacks(service.fadeIn);
         service.currentVolume = 1.f;
         service.exoPlayer.setVolume(1.f);
         service.fadeInState.cancel();

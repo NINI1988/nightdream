@@ -329,6 +329,7 @@ OR
     <string name="product_name_pro">Vollversion</string>
     <string name="product_name_subscription">Jahresabo</string>
     <string name="radio">Radio</string>
+    <string name="radio_ad_volume_title">Werbelautstärke (%)</string>
     <string name="radio_connecting">verbinde</string>
     <string name="radio_connection_failed">Verbindung fehlgeschlagen: %1$s</string>
     <string name="radio_muting">Werbung stummschalten</string>

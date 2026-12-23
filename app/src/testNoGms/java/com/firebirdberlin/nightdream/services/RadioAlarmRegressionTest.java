@@ -58,12 +58,26 @@ import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 @RunWith(RobolectricTestRunner.class)
 @org.robolectric.annotation.Config(sdk = 28)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class RadioAlarmRegressionTest {
+    @Test
+    public void detectsAdsWithUnchangedSongTitleOrExplicitAdTitle() {
+        String song = "Backstreet Boys";
+        String songMetadata = "StreamTitle='" + song + "';";
+        assertTrue(RadioStreamService.isIcyAdvertisement(song,
+                (songMetadata + "AdCreativeId='200790';").getBytes(StandardCharsets.UTF_8)));
+        assertTrue(RadioStreamService.isIcyAdvertisement("Werbung", new byte[0]));
+        assertFalse(RadioStreamService.isIcyAdvertisement(song,
+                songMetadata.getBytes(StandardCharsets.UTF_8)));
+        assertFalse(RadioStreamService.isIcyAdvertisement(song,
+                (songMetadata + "AdCreativeId=' ';").getBytes(StandardCharsets.UTF_8)));
+    }
+
     private Context context;
     private SimpleTime alarm;
     private RadioStation station;

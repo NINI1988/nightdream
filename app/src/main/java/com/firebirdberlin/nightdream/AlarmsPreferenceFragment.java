@@ -58,6 +58,10 @@ public class AlarmsPreferenceFragment extends PreferenceFragmentCompat {
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
         getPreferenceManager().setSharedPreferencesName(PREFS_KEY);
         setPreferencesFromResource(R.xml.preferences_alarms, rootKey);
+        Preference adVolume = findPreference(Settings.RADIO_AD_VOLUME);
+        if (adVolume != null) {
+            adVolume.setVisible("noGms".equals(BuildConfig.FLAVOR));
+        }
     }
 
     @Override

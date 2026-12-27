@@ -283,7 +283,7 @@ public class AlarmClockView extends View {
         postAlarmTime();
     }
 
-    private void postAlarmTime() {
+    void postAlarmTime() {
         if (listener != null) {
             listener.onAlarmChanged(getAlarmTimeFormatted());
         }

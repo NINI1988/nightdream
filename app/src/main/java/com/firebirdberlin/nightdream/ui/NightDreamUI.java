@@ -1278,6 +1278,7 @@ public class NightDreamUI {
     private void setupAlarmClock() {
         bottomPanelLayout.setAlarmUseLongPress(settings.stopAlarmOnLongPress);
         bottomPanelLayout.setAlarmUseSingleTap(settings.stopAlarmOnTap);
+        alarmClock.setShowRingingAlarmLabel(settings.showRingingAlarmLabel);
         bottomPanelLayout.setAlarmUseSlider(settings.stopAlarmWithSlider);
         bottomPanelLayout.setRssEnabled(settings.isRssEnabled());
         bottomPanelLayout.setNotifyForUpComingAlarms(settings.notifyForUpcomingAlarms);

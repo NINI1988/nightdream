@@ -381,6 +381,7 @@ OR
     <string name="radio_stream_wifi_after_alarm_restore">restore previous state</string>
     <string name="display">Display</string>
     <string name="show_notification_menu" tools:ignore="MissingTranslation">Show notifications button</string>
+    <string name="show_ringing_alarm_label" tools:ignore="MissingTranslation">Show alarm label while ringing</string>
     <string name="show_smart_home_menu">Show Smart Home button</string>
     <string name="show_timer_menu" tools:ignore="MissingTranslation">Show timer button</string>
     <string name="show_weather_menu">Show weather button</string>

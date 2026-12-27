@@ -116,6 +116,7 @@ public class Settings {
     public boolean showSmartHomeMenu = true;
     public boolean showTimerMenu = false;
     public boolean showNotificationMenu;
+    public boolean showRingingAlarmLabel;
     public boolean showWifiStatus = true;
     public boolean showApparentTemperature = false;
     public boolean showTemperature = true;
@@ -591,6 +592,7 @@ public class Settings {
         showSmartHomeMenu = settings.getBoolean("showSmartHomeMenu", true);
         showTimerMenu = settings.getBoolean("showTimerMenu", false);
         showNotificationMenu = settings.getBoolean("showNotificationMenu", false);
+        showRingingAlarmLabel = settings.getBoolean("showRingingAlarmLabel", false);
         showWifiStatus = settings.getBoolean("showWifiStatus", true);
         showApparentTemperature = settings.getBoolean("showApparentTemperature", false);
         showPollen = settings.getBoolean("showPollen", false);

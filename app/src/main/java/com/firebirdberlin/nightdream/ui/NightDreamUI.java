@@ -77,6 +77,7 @@ import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
+import com.firebirdberlin.nightdream.BuildConfig;
 import com.firebirdberlin.nightdream.Config;
 import com.firebirdberlin.nightdream.Graphics;
 import com.firebirdberlin.nightdream.LightSensorEventListener;
@@ -678,6 +679,12 @@ public class NightDreamUI {
         smartHomeMenuIcon.setVisibility(settings.showSmartHomeMenu ? View.VISIBLE : View.GONE);
         View timerMenuIcon = sidePanelLeft.findViewById(R.id.timer_icon);
         timerMenuIcon.setVisibility(settings.showTimerMenu ? View.VISIBLE : View.GONE);
+        ImageView notifications = sidePanelLeft.findViewById(R.id.notification_activity_icon);
+        boolean showNotifications = BuildConfig.DEBUG && settings.showNotificationMenu;
+        notifications.setVisibility(showNotifications ? View.VISIBLE : View.GONE);
+        if (showNotifications) {
+            Utility.setIconSize(mContext, notifications);
+        }
         wifiStatusView.setDisplayEnabled(settings.showWifiStatus);
         notificationStatusBar.removeAllViews();
         notificationStatusBar.setClickable(Settings.useNotificationStatusBar(mContext));

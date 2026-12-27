@@ -64,11 +64,14 @@ public class IconVisibilityTest {
             assertEquals(View.GONE, activity.findViewById(R.id.icon_weather_forecast).getVisibility());
             assertEquals(View.GONE, activity.findViewById(R.id.torch_icon).getVisibility());
             assertEquals(View.GONE, activity.findViewById(R.id.timer_icon).getVisibility());
+            assertEquals(View.GONE,
+                    activity.findViewById(R.id.notification_activity_icon).getVisibility());
             assertEquals(View.GONE, activity.findViewById(R.id.wifiStatusView).getVisibility());
 
             preferences.edit().putBoolean("showWeatherMenu", true)
                     .putBoolean("showSmartHomeMenu", true)
                     .putBoolean("showTimerMenu", true)
+                    .putBoolean("showNotificationMenu", true)
                     .putBoolean("showWifiStatus", true).commit();
             activity.onWindowFocusChanged(true);
 
@@ -76,11 +79,16 @@ public class IconVisibilityTest {
                     activity.findViewById(R.id.icon_weather_forecast).getVisibility());
             assertEquals(View.VISIBLE, activity.findViewById(R.id.torch_icon).getVisibility());
             assertEquals(View.VISIBLE, activity.findViewById(R.id.timer_icon).getVisibility());
+            assertEquals(View.VISIBLE,
+                    activity.findViewById(R.id.notification_activity_icon).getVisibility());
             assertEquals(View.VISIBLE, activity.findViewById(R.id.wifiStatusView).getVisibility());
 
-            preferences.edit().putBoolean("showTimerMenu", false).commit();
+            preferences.edit().putBoolean("showTimerMenu", false)
+                    .putBoolean("showNotificationMenu", false).commit();
             activity.onWindowFocusChanged(true);
             assertEquals(View.GONE, activity.findViewById(R.id.timer_icon).getVisibility());
+            assertEquals(View.GONE,
+                    activity.findViewById(R.id.notification_activity_icon).getVisibility());
         }
     }
 

@@ -1219,24 +1219,12 @@ public class Settings {
     }
 
     public void setBrightnessOffset(float value) {
-        SharedPreferences.Editor prefEditor = settings.edit();
-        prefEditor.putInt("brightness_offset", (int) (value * 100));
-        // TODO This decreases the night mode brightness ... do we want to keep it ?
-        if (!autoBrightness && value < nightModeBrightness) {
-            nightModeBrightness = value;
-            prefEditor.putFloat("nightModeBrightness", value);
-        }
-        prefEditor.apply();
+        settings.edit().putInt("brightness_offset", Math.round(value * 100)).apply();
     }
 
     public void setNightModeBrightness(float value) {
         nightModeBrightness = value;
-        SharedPreferences.Editor prefEditor = settings.edit();
-        prefEditor.putFloat("nightModeBrightness", value);
-        if (!autoBrightness && value > getBrightnessOffset()) {
-            prefEditor.putInt("brightness_offset", (int) (value * 100));
-        }
-        prefEditor.apply();
+        settings.edit().putFloat("nightModeBrightness", value).apply();
     }
 
     public void setMinIlluminance(float value) {

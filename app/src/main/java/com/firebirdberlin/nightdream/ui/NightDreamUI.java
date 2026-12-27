@@ -127,6 +127,7 @@ public class NightDreamUI {
         } else if (event instanceof OnRadioStreamStopped) {
             setupAlarmClock();
         } else if (event instanceof OnAlarmStarted || event instanceof OnAlarmStopped) {
+            tapBoost = false;
             showAlarmClock();
         }
     };
@@ -162,17 +163,11 @@ public class NightDreamUI {
     private final SidePanel sidePanelRight;
     private final BottomPanelLayout bottomPanelLayout;
     private final ProgressBar brightnessProgress;
-    private final Runnable hideBrightnessView = new Runnable() {
+    private final Runnable fadeBrightnessBar = new Runnable() {
         @Override
         public void run() {
-            brightnessProgress.setVisibility(View.INVISIBLE);
-        }
-    };
-    private final Runnable hideBrightnessLevel = new Runnable() {
-        @Override
-        public void run() {
-            setAlpha(brightnessProgress, 0.f, 2000);
-            postDelayed(hideBrightnessView, 2010);
+            brightnessProgress.animate().alpha(0f).setDuration(2000)
+                    .withEndAction(() -> brightnessProgress.setVisibility(View.INVISIBLE));
         }
     };
     private final BatteryIconView batteryIconView;
@@ -180,9 +175,11 @@ public class NightDreamUI {
     private final BackgroundBurnInProtectionHelper backgroundBurnInHelper;
     private final ScaleGestureDetector mScaleDetector;
     private final GestureDetector mGestureDetector;
-    private int lastPointerCount = 0;
-    private float lastThreeFingerX = 0f;
-    private float lastThreeFingerY = 0f;
+    private BrightnessGesture brightnessGesture;
+    private float brightnessX;
+    private float brightnessY;
+    private boolean draggingBrightness;
+    private boolean controlsAtDown;
     private VolumeControl volumeSwipe;
     private AudioManager volumeAudio;
     private int volumeStream;
@@ -252,15 +249,12 @@ public class NightDreamUI {
     private int screen_transition_animation_duration = 10000;
     private int mode = 2;
     private boolean controlsVisible = false;
-    private boolean tappedOnce;
     private boolean tapBoost;
-    private final GestureDetector brightnessTapDetector;
-    // move the clock randomly around
+
     private final Runnable moveAround = new Runnable() {
         @Override
         public void run() {
             Log.i(TAG, "moveAround.run()");
-            removeCallbacks(hideBrightnessLevel);
 
             hideSystemUI();
             setScreenOrientation(settings.screenOrientation);
@@ -284,7 +278,6 @@ public class NightDreamUI {
                 return;
             }
             controlsVisible = false;
-            tappedOnce = false;
             tapBoost = false;
             updateDateVisibility();
             dimScreen(250, last_ambient, settings.getBrightnessOffset());
@@ -416,7 +409,6 @@ public class NightDreamUI {
                         sidePanelRight.closeMenu();
                     } else {
                         sidePanelLeft.openMenu();
-                        handler.postDelayed(hideAlarmClock, 20000);
                     }
                 }
                 return false;
@@ -426,76 +418,18 @@ public class NightDreamUI {
             public boolean onSingleTapUp(@NonNull MotionEvent e) {
                 Log.d(TAG, "onSingleTapUp()");
 
+                tapBoost = BrightnessGesture.boostOnTap(mode == 0, controlsAtDown,
+                        AlarmHandlerService.alarmIsRunning());
                 showAlarmClock();
-                resetAlarmClockHideDelay();
                 if (AlarmHandlerService.alarmIsRunning() && !settings.stopAlarmWithSlider) {
                     alarmClock.snooze();
                 }
 
-                removeCallbacks(hideBrightnessLevel);
-                removeCallbacks(hideBrightnessView);
-                setBrightnessProgress();
-                brightnessProgress.setVisibility(View.VISIBLE);
-                setAlpha(brightnessProgress, 1.f, 0);
-                handler.postDelayed(hideBrightnessLevel, 1000);
-                return false;
-            }
-
-            @Override
-            public boolean onScroll(MotionEvent e1, @NonNull MotionEvent e2, float distanceX, float distanceY) {
-                Log.d(TAG, "onScroll");
-                if (clockLayoutContainer == null || brightnessProgress == null) return false;
-
-                Point size = Utility.getDisplaySize(mContext);
-                if (brightnessProgress.getVisibility() == View.VISIBLE) {
-                    clockLayoutContainer.getLocationInWindow(rect);
-                    int barBottom = Math.max(rect[1], Utility.dpToPx(mContext, 32));
-                    if (e1 != null && e1.getY() < barBottom && e2.getY() < barBottom) {
-                        float dx = -2.f * (distanceX / size.x);
-                        float value = activeBrightness();
-                        value += dx;
-                        value = to_range(value, -0.9f, 1.f);
-
-                        setAlpha(brightnessProgress, 1.f, 0);
-
-                        adjustBrightness(value);
-                    }
-                    removeCallbacks(hideBrightnessLevel);
-                    removeCallbacks(hideBrightnessView);
-                    handler.postDelayed(hideBrightnessLevel, 1000);
-                }
                 return false;
             }
         };
         mGestureDetector = new GestureDetector(mContext, mSimpleOnGestureListener);
         mGestureDetector.setOnDoubleTapListener(null);
-        brightnessTapDetector = new GestureDetector(mContext,
-                new GestureDetector.SimpleOnGestureListener() {
-                    private final int[] position = new int[2];
-                    private boolean onBrightnessBar;
-
-                    @Override
-                    public boolean onDown(@NonNull MotionEvent event) {
-                        clockLayoutContainer.getLocationOnScreen(position);
-                        int barBottom = position[1];
-                        brightnessProgress.getLocationOnScreen(position);
-                        barBottom = Math.max(barBottom, position[1] + Utility.dpToPx(mContext, 32));
-                        onBrightnessBar = brightnessProgress.isShown()
-                                && event.getRawY() <= barBottom;
-                        return true;
-                    }
-
-                    @Override
-                    public boolean onSingleTapUp(@NonNull MotionEvent event) {
-                        if (!onBrightnessBar && !AlarmHandlerService.alarmIsRunning()
-                                && !shallMoveClock) {
-                            tapBoost = tappedOnce;
-                            tappedOnce = true;
-                        }
-                        return true;
-                    }
-                });
-        brightnessTapDetector.setOnDoubleTapListener(null);
         mScaleDetector = new ScaleGestureDetector(mContext, mOnScaleGestureListener);
 
         this.window = window;
@@ -684,9 +618,7 @@ public class NightDreamUI {
                 MNotificationListener.requestNotificationList(mContext);
             }
 
-            controlsVisible = true;
-
-            brightnessProgress.setVisibility(View.INVISIBLE);
+            hideBrightnessBar();
 
             showAlarmClock();
 
@@ -711,45 +643,23 @@ public class NightDreamUI {
         handler.postDelayed(hideAlarmClock, 20000);
     }
 
-    private boolean useTapBrightness() {
-        return tapBoost && !AlarmHandlerService.alarmIsRunning();
+    private BrightnessGesture.Target brightnessTarget() {
+        if (brightnessGesture != null) return brightnessGesture.target;
+        return BrightnessGesture.select(mode == 0, tapBoost && !AlarmHandlerService.alarmIsRunning());
     }
 
     private float normalBrightness(float lightValue, float offset) {
-        if (mode == 0) return settings.getNightModeBrightness();
         if (settings.autoBrightness && Utility.getLightSensor(mContext) != null) {
             return (calculateLogarithmicBrightnessFactor(lightValue) + offset) / 2.f;
         }
         return offset;
     }
 
-    private float activeBrightness() {
-        float offset = settings.getBrightnessOffset();
-        if (useTapBrightness()) {
-            return Math.max(normalBrightness(last_ambient, offset), settings.getTapBrightness());
-        }
-        return mode == 0 ? settings.getNightModeBrightness() : offset;
-    }
-
-    private void adjustBrightness(float value) {
-        if (useTapBrightness()) {
-            float minimum = normalBrightness(last_ambient, settings.getBrightnessOffset());
-            if (value > minimum || settings.getTapBrightness() > minimum) {
-                settings.setTapBrightness(Math.max(value, minimum));
-            }
-        } else if (mode == 0) {
-            settings.setNightModeBrightness(value);
-        } else {
-            settings.setBrightnessOffset(value);
-        }
-        dimScreen(0, last_ambient, settings.getBrightnessOffset());
-        setBrightnessProgress();
-    }
-
-    void setBrightnessProgress() {
-        float value = activeBrightness();
+    private void setBrightnessProgress() {
+        float value = brightnessGesture == null
+                ? BrightnessGesture.read(brightnessTarget(), settings) : brightnessGesture.value();
         value = to_range(value, -1.f, 1.f);
-        int intValue = (int) (100.f * (value + 1.f));
+        int intValue = Math.round(100.f * (value + 1.f));
         brightnessProgress.setProgress(intValue);
     }
 
@@ -1381,7 +1291,7 @@ public class NightDreamUI {
     }
 
     public void onPause() {
-        tappedOnce = false;
+        hideBrightnessBar();
         tapBoost = false;
         PollenExposureUpdate.cancelUpdate();
         AppEventBus.removeListener(eventListener);
@@ -1608,13 +1518,15 @@ public class NightDreamUI {
 
     private void dimScreen(int millis, float light_value, float add_brightness) {
         LIGHT_VALUE_DARK = settings.minIlluminance;
-        float brightness = normalBrightness(light_value, add_brightness);
-        if (useTapBrightness()) {
-            brightness = Math.max(brightness, settings.getTapBrightness());
+        BrightnessGesture.Target target = brightnessTarget();
+        float brightness = brightnessGesture == null
+                ? BrightnessGesture.read(target, settings) : brightnessGesture.value();
+        if (target == BrightnessGesture.Target.DAY) {
+            float offset = brightnessGesture == null ? add_brightness : brightness;
+            brightness = normalBrightness(light_value, offset);
         }
-        float v = 1.f + brightness;
-        float minBrightness = Math.max(1.f + settings.getNightModeBrightness(), 0.001f);
-        v = to_range(v, minBrightness, 1.f);
+        float minimum = settings.autoBrightness ? 1.f + settings.getNightModeBrightness() : 0.001f;
+        float v = to_range(1.f + brightness, Math.max(minimum, 0.001f), 1.f);
 
         brightness = getValidBrightnessValue(brightness);
         setBrightness(brightness);
@@ -1647,9 +1559,9 @@ public class NightDreamUI {
     private float getMinAllowedBrightness() {
         // On some screens (as the Galaxy S2) a value of 0 means the screen is completely dark.
         // Therefore, a minimum value must be set to preserve the visibility of the clock.
-        float minBrightness = Math.max(settings.getNightModeBrightness(), 0.001f);
+        float minBrightness = 0.001f;
         if (settings.autoBrightness) {
-            minBrightness = Math.min(minBrightness, 0.1f);
+            minBrightness = to_range(settings.getNightModeBrightness(), 0.001f, 0.1f);
         }
         long now = System.currentTimeMillis();
         if (AlarmHandlerService.alarmIsRunning() && now > lastTouchTime + 1000 ) return 0.5f;
@@ -1705,6 +1617,9 @@ public class NightDreamUI {
         Log.d(TAG, String.format("setMode %d -> %d", mode, new_mode));
         int current_mode = mode;
         mode = new_mode;
+        if (mode != 0) {
+            tapBoost = false;
+        }
         if ((new_mode == 0) && (current_mode != 0)) {
             if (settings.muteRinger) AudioManage.setRingerModeSilent();
             setColor();
@@ -1767,8 +1682,7 @@ public class NightDreamUI {
     }
 
     public void showAlarmClock() {
-        removeCallbacks(hideAlarmClock);
-        handler.postDelayed(hideAlarmClock, 20000);
+        resetAlarmClockHideDelay();
         controlsVisible = true;
         updateDateVisibility();
         setAlpha(menuIcon, 1.f, 250);
@@ -2062,62 +1976,100 @@ public class NightDreamUI {
         }
     }
 
-    public boolean onTouch(View view, MotionEvent e) {
-        brightnessTapDetector.onTouchEvent(e);
-        if (mScaleDetector != null && mScaleDetector.isInProgress()) {
-            lastPointerCount = e.getPointerCount();
-            return mScaleDetector.onTouchEvent(e);
+    private void cancelBrightnessFade() {
+        removeCallbacks(fadeBrightnessBar);
+        brightnessProgress.animate().cancel();
+    }
+
+    private void hideBrightnessBar() {
+        brightnessGesture = null;
+        cancelBrightnessFade();
+        brightnessProgress.setVisibility(View.INVISIBLE);
+    }
+
+    public boolean handleBrightnessTouch(@NonNull View view, @NonNull MotionEvent event) {
+        int action = event.getActionMasked();
+        int count = event.getPointerCount();
+        if (action == MotionEvent.ACTION_DOWN) {
+            if (brightnessGesture != null) {
+                hideBrightnessBar();
+            }
+            if (locked || shallMoveClock || AlarmHandlerService.alarmIsRunning()
+                    || event.getY() >= Utility.dpToPx(mContext, 48)) return false;
+            startBrightnessGesture(event.getX(), event.getY());
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN && count == 3 && !locked
+                && !shallMoveClock && !AlarmHandlerService.alarmIsRunning()) {
+            if (brightnessGesture == null) {
+                MotionEvent cancel = MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                onTouch(view, cancel);
+                cancel.recycle();
+                startBrightnessGesture(averagePosition(event, true), averagePosition(event, false));
+            } else {
+                brightnessX = averagePosition(event, true);
+                brightnessY = averagePosition(event, false);
+            }
         }
+        if (brightnessGesture == null) return false;
 
-        int pointerCount = e.getPointerCount();
-        if (!locked && pointerCount >= 3) {
-            float currentX = 0f;
-            float currentY = 0f;
-            int count = 3;
-            for (int i = 0; i < count; i++) {
-                currentX += e.getX(i);
-                currentY += e.getY(i);
-            }
-            currentX /= count;
-            currentY /= count;
-
-            int action = e.getActionMasked();
-            if (lastPointerCount < 3 || action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
-                lastThreeFingerX = currentX;
-                lastThreeFingerY = currentY;
-            }
-
-            if (action == MotionEvent.ACTION_MOVE) {
-                float deltaX = currentX - lastThreeFingerX;
-                float deltaY = currentY - lastThreeFingerY;
-                lastThreeFingerX = currentX;
-                lastThreeFingerY = currentY;
-
-                if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 0.5f) {
-                    if (clockLayoutContainer != null && brightnessProgress != null) {
-                        Point size = Utility.getDisplaySize(mContext);
-                        float dx = 2.0f * (deltaX / size.x);
-                        float value = activeBrightness();
-                        value += dx;
-                        value = to_range(value, -0.9f, 1.f);
-
-                        removeCallbacks(hideBrightnessLevel);
-                        removeCallbacks(hideBrightnessView);
-                        setAlpha(brightnessProgress, 1.f, 0);
-                        brightnessProgress.setVisibility(View.VISIBLE);
-
-                        adjustBrightness(value);
-
-                        handler.postDelayed(hideBrightnessLevel, 1000);
-                    }
+        lastTouchTime = System.currentTimeMillis();
+        if (action == MotionEvent.ACTION_MOVE && (count == 1 || count == 3)) {
+            moveBrightness(averagePosition(event, true), averagePosition(event, false),
+                    view.getWidth());
+        } else if (action == MotionEvent.ACTION_POINTER_UP) {
+            brightnessX = Float.NaN;
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (action == MotionEvent.ACTION_UP && draggingBrightness) {
+                if (!Float.isNaN(brightnessX) && view.getWidth() > 0) {
+                    brightnessGesture.move(2f * (event.getX() - brightnessX) / view.getWidth());
                 }
+                brightnessGesture.commit(settings);
             }
-            lastPointerCount = pointerCount;
-            return true;
-        } else {
-            lastPointerCount = pointerCount;
+            brightnessGesture = null;
+            dimScreen(0, last_ambient, settings.getBrightnessOffset());
+            setBrightnessProgress();
+            postDelayed(fadeBrightnessBar, 1000);
         }
+        return true;
+    }
 
+    private float averagePosition(MotionEvent event, boolean horizontal) {
+        float sum = 0f;
+        for (int i = 0; i < event.getPointerCount(); i++) {
+            sum += horizontal ? event.getX(i) : event.getY(i);
+        }
+        return sum / event.getPointerCount();
+    }
+
+    private void startBrightnessGesture(float x, float y) {
+        brightnessGesture = new BrightnessGesture(brightnessTarget(), settings);
+        brightnessX = x;
+        brightnessY = y;
+        draggingBrightness = false;
+        cancelBrightnessFade();
+        brightnessProgress.setAlpha(1f);
+        brightnessProgress.setVisibility(View.VISIBLE);
+        setBrightnessProgress();
+    }
+
+    private void moveBrightness(float x, float y, int width) {
+        if (width <= 0 || Float.isNaN(brightnessX)) return;
+        float dx = x - brightnessX;
+        if (!draggingBrightness) {
+            int slop = ViewConfiguration.get(mContext).getScaledTouchSlop();
+            if (Math.abs(dx) <= slop || Math.abs(dx) <= Math.abs(y - brightnessY)) return;
+            draggingBrightness = true;
+        }
+        brightnessX = x;
+        brightnessGesture.move(2f * dx / width);
+        dimScreen(0, last_ambient, settings.getBrightnessOffset());
+        setBrightnessProgress();
+    }
+
+    public boolean onTouch(View view, MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            controlsAtDown = controlsVisible;
+        }
         lastTouchTime = System.currentTimeMillis();
 
         if (locked) {

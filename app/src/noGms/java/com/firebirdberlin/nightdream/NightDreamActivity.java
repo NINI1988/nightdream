@@ -654,6 +654,7 @@ public class NightDreamActivity extends BillingHelperActivity
 
     @Override
     public boolean onTouch(View view, MotionEvent e) {
+        if (nightDreamUI.handleBrightnessTouch(view, e)) return true;
         boolean handled = mGestureDetector.onTouchEvent(e);
         if (nightDreamUI.handleVolumeSwipe(view, e)) return true;
         if (e.getAction() == MotionEvent.ACTION_UP) {

@@ -18,6 +18,8 @@
 
 package com.firebirdberlin.nightdream.services;
 
+import static com.firebirdberlin.nightdream.Config.JOB_ID_ALARM_WIFI;
+import static com.firebirdberlin.nightdream.Config.JOB_ID_WIFI_SHUTDOWN;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -26,11 +28,15 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
+import android.net.wifi.WifiManager;
 import android.os.Looper;
 
 import com.firebirdberlin.nightdream.DataSource;
@@ -38,14 +44,17 @@ import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.events.AppEventBus;
 import com.firebirdberlin.nightdream.events.OnAlarmStarted;
 import com.firebirdberlin.nightdream.models.SimpleTime;
+import com.firebirdberlin.nightdream.receivers.WakeUpReceiver;
 import com.firebirdberlin.radiostreamapi.models.RadioStation;
 
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
 
@@ -131,6 +140,90 @@ public class AlarmHandlerReliabilityTest {
         assertNull(shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService());
         AlarmManager manager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         assertNotNull("Snooze must actually schedule another alarm", manager.getNextAlarmClock());
+    }
+
+    @Test
+    public void fourMinuteRadioSnoozeWithImmediateWifiActivation() {
+        verifyRadioSnooze(false);
+    }
+
+    @Test
+    public void fourMinuteRadioSnoozeWithDelayedWifiActivation() {
+        verifyRadioSnooze(true);
+    }
+
+    private void verifyRadioSnooze(boolean delayedActivation) {
+        context.getSharedPreferences(Settings.PREFS_KEY, 0).edit()
+                .putInt("snoozeTimeInMinutes", 4)
+                .putString("radioStreamWifiAfterAlarm", "0").apply();
+        network(true);
+        WifiManager wifi = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
+        wifi.setWifiEnabled(true);
+        AlarmHandlerService.start(context);
+        ServiceController<RadioStreamService> radio = startRadioService();
+        long start = System.currentTimeMillis();
+        try {
+            AlarmHandlerService.snooze(context);
+            Intent stop = shadowOf(RuntimeEnvironment.getApplication()).getNextStoppedService();
+            assertNotNull(stop);
+            assertEquals(RadioStreamService.class.getName(), stop.getComponent().getClassName());
+            // The stop request has returned, but Android has not destroyed the old service yet.
+            JobScheduler jobs = (JobScheduler) context.getSystemService(
+                    Context.JOB_SCHEDULER_SERVICE);
+            assertNotNull(jobs.getPendingJob(JOB_ID_ALARM_WIFI));
+            assertTrue(RadioStreamService.alarmIsRunning);
+        } finally {
+            radio.destroy();
+        }
+
+        verifyScheduledRadioRestart(start, wifi, delayedActivation);
+    }
+
+    private void verifyScheduledRadioRestart(
+            long start, WifiManager wifi, boolean delayedActivation) {
+        AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        assertNotNull(alarms.getNextAlarmClock());
+        long trigger = alarms.getNextAlarmClock().getTriggerTime();
+        assertEquals(start + 240000L, trigger, 1000L);
+        PendingIntent operation = shadowOf(alarms).getNextScheduledAlarm().operation;
+        Intent wakeUp = shadowOf(operation).getSavedIntent();
+        JobScheduler jobs = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+        JobInfo activation = jobs.getPendingJob(JOB_ID_ALARM_WIFI);
+        assertNull("Old radio cleanup scheduled a shutdown during snooze",
+                jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN));
+        // Android may dispatch either job first at the shared 30-second deadline.
+        if (!delayedActivation && activation != null) {
+            AlarmWifiServiceTest.runActivationJob(activation);
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30));
+        if (jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN) != null) {
+            AlarmWifiServiceTest.runWifiShutdownJob();
+        }
+        boolean enabledAfterShutdown = wifi.isWifiEnabled();
+        if (delayedActivation && activation != null) {
+            AlarmWifiServiceTest.runActivationJob(activation);
+        }
+        long remaining = trigger - System.currentTimeMillis();
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(remaining - 1L));
+        assertNull(shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService());
+        assertTrue("WiFi off before second alarm", wifi.isWifiEnabled());
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1));
+        new WakeUpReceiver().onReceive(context, wakeUp);
+        startRadioService().destroy();
+        assertTrue("WiFi switched off after 30 seconds", enabledAfterShutdown);
+    }
+
+    private ServiceController<RadioStreamService> startRadioService() {
+        Intent start = shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService();
+        assertNotNull(start);
+        assertEquals(RadioStreamService.class.getName(), start.getComponent().getClassName());
+        assertNotNull(start.getExtras());
+        assertEquals(alarm.radioStationIndex, new SimpleTime(start.getExtras()).radioStationIndex);
+        ServiceController<RadioStreamService> radio =
+                Robolectric.buildService(RadioStreamService.class, start).create();
+        radio.get().onStartCommand(start, 0, 1);
+        assertTrue(RadioStreamService.alarmIsRunning);
+        return radio;
     }
 
     @Test

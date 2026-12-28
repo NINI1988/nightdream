@@ -26,11 +26,14 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
+import android.app.AlarmManager;
 import android.app.Instrumentation;
 import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.media.AudioManager;
 import android.net.wifi.WifiManager;
@@ -39,6 +42,7 @@ import android.os.Process;
 import android.os.SystemClock;
 import android.util.Log;
 
+import androidx.core.content.ContextCompat;
 import androidx.media3.common.Player;
 import androidx.test.platform.app.InstrumentationRegistry;
 
@@ -201,6 +205,59 @@ public class AlarmWifiRestartDeviceTest {
         JobScheduler jobs = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
         assertNull("Background playback must keep its WiFi reservation",
                 jobs.getPendingJob(com.firebirdberlin.nightdream.Config.JOB_ID_WIFI_SHUTDOWN));
+    }
+
+    @Test
+    public void oneMinuteRadioSnoozeKeepsWifi() {
+        verifyRadioSnooze(1);
+    }
+
+    @Test
+    public void fourMinuteRadioSnoozeKeepsWifi() {
+        verifyRadioSnooze(4);
+    }
+
+    private void verifyRadioSnooze(int minutes) {
+        preferences.edit().putInt("snoozeTimeInMinutes", minutes).commit();
+        startScheduledRadioAlarm();
+        AtomicBoolean interrupted = new AtomicBoolean();
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null) return;
+                int state = intent.getIntExtra(WifiManager.EXTRA_WIFI_STATE, -1);
+                if (state == WifiManager.WIFI_STATE_DISABLING
+                        || state == WifiManager.WIFI_STATE_DISABLED) {
+                    interrupted.set(true);
+                }
+            }
+        };
+        ContextCompat.registerReceiver(context, receiver,
+                new IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION),
+                ContextCompat.RECEIVER_EXPORTED);
+        try {
+            long start = System.currentTimeMillis();
+            instrumentation.runOnMainSync(() -> AlarmHandlerService.snooze(context));
+            await("Radio did not stop for snooze", () -> !RadioStreamService.isRunning, 10000L);
+            AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+            assertNotNull(alarms.getNextAlarmClock());
+            long trigger = alarms.getNextAlarmClock().getTriggerTime();
+            assertEquals(start + minutes * 60000L, trigger, 3000L);
+            while (System.currentTimeMillis() < trigger - 1000L) {
+                if (!wifi.isWifiEnabled()) {
+                    interrupted.set(true);
+                }
+                assertFalse("Radio resumed early", RadioStreamService.alarmIsRunning);
+                SystemClock.sleep(250L);
+            }
+            await("Snoozed radio did not resume, WiFi interrupted=" + interrupted.get(),
+                    () -> RadioStreamService.streamingMode == RadioStreamService.StreamingMode.ALARM
+                            && isPlayerPlaying(), 45000L);
+            assertFalse("WiFi disconnected during snooze", interrupted.get());
+            assertTrue(wifi.isWifiEnabled());
+        } finally {
+            context.unregisterReceiver(receiver);
+        }
     }
 
     private void startScheduledRadioAlarm() {

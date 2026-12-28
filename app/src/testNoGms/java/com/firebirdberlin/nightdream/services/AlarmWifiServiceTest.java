@@ -35,6 +35,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.wifi.WifiManager;
 import android.os.Looper;
+import android.os.PersistableBundle;
 
 import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.models.SimpleTime;
@@ -158,17 +159,8 @@ public class AlarmWifiServiceTest {
         assertFalse(wifi.isWifiEnabled());
     }
 
-    private void runWifiShutdownJob() {
-        JobParameters parameters = ReflectionHelpers.newInstance(JobParameters.class);
-        ReflectionHelpers.setField(parameters, "jobId",
-                JOB_ID_WIFI_SHUTDOWN);
-        ServiceController<AlarmWifiService> controller =
-                Robolectric.buildService(AlarmWifiService.class).create();
-        try {
-            controller.get().onStartJob(parameters);
-        } finally {
-            controller.destroy();
-        }
+    static void runWifiShutdownJob() {
+        runJob(JOB_ID_WIFI_SHUTDOWN, null);
     }
 
     @Test
@@ -217,6 +209,29 @@ public class AlarmWifiServiceTest {
     }
 
     @Test
+    public void immediatePreparationRegistersBeforeAndroidEnablesWifi() {
+        JobInfo activation = scheduleUpcomingRadioAlarm();
+        assertTrue(AlarmWifiService.hasWifiUsers(context, System.currentTimeMillis()));
+        assertFalse(wifi.isWifiEnabled());
+        runActivationJob(activation);
+        runActivationJob(activation);
+        assertTrue(wifi.isWifiEnabled());
+        AlarmWifiService.cancelJob(context);
+        assertFalse(AlarmWifiService.hasWifiUsers(context, System.currentTimeMillis()));
+        assertNotNull(jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN));
+    }
+
+    @Test
+    public void cancellingShortSnoozeDoesNotReleaseManualRadio() {
+        scheduleSnooze(4);
+        AlarmWifiService.WifiToken radio = AlarmWifiService.takeManualRadioToken(context, null);
+        AlarmWifiService.cancelJob(context);
+        assertNull(jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN));
+        AlarmWifiService.releaseWifiToken(context, radio);
+        assertNotNull(jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN));
+    }
+
+    @Test
     public void scheduledPreparationIsTakenOverByTheActualAlarm() {
         JobInfo activation = scheduleUpcomingRadioAlarm();
         runActivationJob(activation);
@@ -261,18 +276,157 @@ public class AlarmWifiServiceTest {
         assertFalse(wifi.isWifiEnabled());
     }
 
-    private JobInfo scheduleUpcomingRadioAlarm() {
-        SimpleTime next = new SimpleTime(System.currentTimeMillis() + 120000L);
-        next.radioStationIndex = 0;
-        AlarmWifiService.scheduleJob(context, next);
-        return jobs.getPendingJob(JOB_ID_ALARM_WIFI);
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    public void fourMinuteSnoozeKeepsWifiWhenActivationRunsFirst() {
+        verifyActivationBeforeShutdown(4);
     }
 
-    private void runActivationJob(JobInfo job) {
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    public void fiveMinuteSnoozeKeepsWifiWhenActivationRunsFirst() {
+        verifyActivationBeforeShutdown(5);
+    }
+
+    private void verifyActivationBeforeShutdown(int minutes) {
+        runActivationJob(scheduleSnooze(minutes));
+        assertNull(jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN));
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30));
+        runWifiShutdownJob();
+        assertTrue(wifi.isWifiEnabled());
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    public void fourMinuteSnoozeKeepsWifiWhenShutdownRunsFirst() {
+        scheduleSnooze(4);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30));
+        if (jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN) != null) {
+            runWifiShutdownJob();
+        }
+        assertTrue("WiFi switched off after 30 seconds", wifi.isWifiEnabled());
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    public void fourMinuteSnoozeHandsWifiToNextAlarmEvenIfActivationNeverRuns() {
+        JobInfo activation = scheduleSnooze(4);
+        long trigger = activation.getExtras().getLong("alarmTimeMillis");
+        long remaining = trigger - System.currentTimeMillis();
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(remaining - 1L));
+        runWifiShutdownJob();
+        assertTrue(wifi.isWifiEnabled());
+        assertTrue(AlarmWifiService.hasWifiUsers(context, System.currentTimeMillis()));
+
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1));
+        AlarmWifiService.cancelScheduledActivation(context);
+        AlarmWifiService.prepareForAlarm(context);
+        AlarmWifiService.WifiToken alarm = AlarmWifiService.takeAlarmToken(context, null);
+        runWifiShutdownJob();
+        boolean enabledDuringAlarm = wifi.isWifiEnabled();
+        AlarmWifiService.releaseWifiToken(context, alarm);
+        assertTrue(enabledDuringAlarm);
+        assertNotNull(jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN));
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    public void fiveMinuteSnoozeRejectsAlreadyDispatchedShutdown() {
+        JobInfo activation = scheduleSnooze(5);
+        assertNull(jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN));
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30));
+        runWifiShutdownJob();
+        assertTrue(wifi.isWifiEnabled());
+        long trigger = activation.getExtras().getLong("alarmTimeMillis");
+        assertTrue(AlarmWifiService.hasWifiUsers(context, trigger - 1L));
+        assertFalse(AlarmWifiService.hasWifiUsers(context, trigger));
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    public void fiveMinuteSnoozeKeepsWifiUntilDelayedActivation() {
+        JobInfo activation = scheduleSnooze(5);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30));
+        runWifiShutdownJob();
+        assertTrue(wifi.isWifiEnabled());
+        runActivationJob(activation);
+        AlarmWifiService.cancelJob(context);
+        assertFalse(AlarmWifiService.hasWifiUsers(context, System.currentTimeMillis()));
+        assertNotNull(jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN));
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    public void sixMinuteSnoozeAllowsShutdownUntilPreparationStarts() {
+        JobInfo activation = scheduleSnooze(6);
+        assertFalse(AlarmWifiService.hasWifiUsers(context, System.currentTimeMillis()));
+        assertTrue(activation.getMinLatencyMillis() > 59000L);
+        assertTrue(activation.getMinLatencyMillis() <= 60000L);
+        assertNotNull(jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN));
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30));
+        runWifiShutdownJob();
+        assertFalse(wifi.isWifiEnabled());
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30));
+        runActivationJob(activation);
+        assertTrue(wifi.isWifiEnabled());
+        assertTrue(AlarmWifiService.hasWifiUsers(context, System.currentTimeMillis()));
+    }
+
+    @Test
+    public void cancellingShortSnoozeReleasesWifiBeforeActivation() {
+        scheduleSnooze(4);
+        AlarmWifiService.cancelJob(context);
+        assertFalse(AlarmWifiService.hasWifiUsers(context, System.currentTimeMillis()));
+        assertNotNull(jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN));
+    }
+
+    @Test
+    public void postponingShortSnoozeReleasesWifiDespiteOldActivation() {
+        JobInfo old = scheduleSnooze(4);
+        scheduleRadioAlarm(10);
+        runActivationJob(old);
+        assertFalse(AlarmWifiService.hasWifiUsers(context, System.currentTimeMillis()));
+        assertNotNull(jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN));
+    }
+
+    private JobInfo scheduleSnooze(int minutes) {
+        AlarmWifiService.prepareForAlarm(context);
+        assertTrue(wifi.isWifiEnabled());
+        AlarmWifiService.WifiToken alarm = AlarmWifiService.takeAlarmToken(context, null);
+        AlarmWifiService.restoreAfterAlarm(context);
+        AlarmWifiService.releaseWifiToken(context, alarm);
+
+        assertNotNull(jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN));
+        return scheduleRadioAlarm(minutes);
+    }
+
+    private JobInfo scheduleRadioAlarm(int minutes) {
+        SimpleTime snooze = new SimpleTime(System.currentTimeMillis() + minutes * 60000L);
+        snooze.radioStationIndex = 0;
+        AlarmWifiService.scheduleJob(context, snooze);
+
+        JobInfo activation = jobs.getPendingJob(JOB_ID_ALARM_WIFI);
+        assertNotNull(activation);
+        if (minutes <= 5) {
+            assertEquals(0L, activation.getMinLatencyMillis());
+            assertEquals(30000L, activation.getMaxExecutionDelayMillis());
+        }
+        return activation;
+    }
+
+    private JobInfo scheduleUpcomingRadioAlarm() {
+        return scheduleRadioAlarm(2);
+    }
+
+    static void runActivationJob(JobInfo job) {
         assertNotNull(job);
+        runJob(job.getId(), job.getExtras());
+    }
+
+    private static void runJob(int id, PersistableBundle extras) {
         JobParameters parameters = ReflectionHelpers.newInstance(JobParameters.class);
-        ReflectionHelpers.setField(parameters, "jobId", job.getId());
-        ReflectionHelpers.setField(parameters, "extras", job.getExtras());
+        ReflectionHelpers.setField(parameters, "jobId", id);
+        ReflectionHelpers.setField(parameters, "extras", extras);
         ServiceController<AlarmWifiService> controller =
                 Robolectric.buildService(AlarmWifiService.class).create();
         try {

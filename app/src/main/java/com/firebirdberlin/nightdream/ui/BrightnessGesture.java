@@ -31,6 +31,13 @@ class BrightnessGesture {
     private float distance;
     private float value;
 
+    static float minimumBrightness(Settings settings, boolean alarmRunning) {
+        if (alarmRunning) return 0.5f;
+        // A value of zero turns off the display on some devices.
+        if (!settings.autoBrightness) return 0.001f;
+        return Math.max(0.001f, Math.min(settings.getNightModeBrightness(), 0.1f));
+    }
+
     static boolean boostOnTap(boolean night, boolean controlsAtDown, boolean alarm) {
         return night && controlsAtDown && !alarm;
     }

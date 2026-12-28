@@ -19,7 +19,6 @@
 package com.firebirdberlin.nightdream.ui;
 
 import com.firebirdberlin.nightdream.Settings;
-
 import com.firebirdberlin.nightdream.SettingsTest.TestSharedPreferences;
 
 import org.junit.Assert;
@@ -27,6 +26,15 @@ import org.junit.Test;
 
 public class BrightnessGestureTest {
     private final Settings settings = new Settings(new TestSharedPreferences());
+
+    @Test
+    public void touchKeepsMinimumBrightnessUntilAlarmStops() {
+        settings.autoBrightness = false;
+        settings.setNightModeBrightness(-1f);
+        Assert.assertFalse(BrightnessGesture.boostOnTap(true, true, true));
+        Assert.assertEquals(0.5f, BrightnessGesture.minimumBrightness(settings, true), 0f);
+        Assert.assertEquals(0.001f, BrightnessGesture.minimumBrightness(settings, false), 0f);
+    }
 
     @Test
     public void onlyVisibleControlsAtNightAllowBoost() {

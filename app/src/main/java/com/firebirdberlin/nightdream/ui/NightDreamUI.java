@@ -301,7 +301,6 @@ public class NightDreamUI {
     private int vibrantColor = 0;
     private int vibrantColorDark = 0;
     private long lastAnimationTime = 0L;
-    private long lastTouchTime = 0L;
 
     private boolean locked = false;
     private boolean zoomFinished = false;
@@ -1559,21 +1558,10 @@ public class NightDreamUI {
     }
 
     private float getValidBrightnessValue(float value) {
-        float minBrightness = getMinAllowedBrightness();
+        float minBrightness = BrightnessGesture.minimumBrightness(settings,
+                AlarmHandlerService.alarmIsRunning());
         float maxBrightness = getMaxAllowedBrightness();
         return to_range(value, minBrightness, maxBrightness);
-    }
-
-    private float getMinAllowedBrightness() {
-        // On some screens (as the Galaxy S2) a value of 0 means the screen is completely dark.
-        // Therefore, a minimum value must be set to preserve the visibility of the clock.
-        float minBrightness = 0.001f;
-        if (settings.autoBrightness) {
-            minBrightness = to_range(settings.getNightModeBrightness(), 0.001f, 0.1f);
-        }
-        long now = System.currentTimeMillis();
-        if (AlarmHandlerService.alarmIsRunning() && now > lastTouchTime + 1000 ) return 0.5f;
-        return minBrightness;
     }
 
     private float getMaxAllowedBrightness() {
@@ -2020,7 +2008,6 @@ public class NightDreamUI {
         }
         if (brightnessGesture == null) return false;
 
-        lastTouchTime = System.currentTimeMillis();
         if (action == MotionEvent.ACTION_MOVE && (count == 1 || count == 3)) {
             moveBrightness(averagePosition(event, true), averagePosition(event, false),
                     view.getWidth());
@@ -2078,8 +2065,6 @@ public class NightDreamUI {
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
             controlsAtDown = controlsVisible;
         }
-        lastTouchTime = System.currentTimeMillis();
-
         if (locked) {
             showAlarmClock();
             removeCallbacks(hideAlarmClock);

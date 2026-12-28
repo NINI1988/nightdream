@@ -247,6 +247,95 @@ public class AlarmWifiServiceTest {
     }
 
     @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    public void skippingLastPreparedRadioAlarmTurnsWifiOffAfterThirtySeconds() {
+        SimpleTime first = prepareRadioAlarmForSkip();
+        SqliteIntentService.skipAlarm(context, first);
+
+        assertNull(jobs.getPendingJob(JOB_ID_ALARM_WIFI));
+        verifyWifiShutsDownAfterSkip();
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    public void skippingDailyRadioAlarmTurnsWifiOffAndSchedulesTomorrow() {
+        SimpleTime daily = radioAlarmIn(2);
+        for (int day : SimpleTime.DAYS) {
+            daily.addRecurringDay(day);
+        }
+        prepareRadioAlarmForSkip(daily);
+        SqliteIntentService.skipAlarm(context, daily);
+
+        JobInfo activation = jobs.getPendingJob(JOB_ID_ALARM_WIFI);
+        assertNotNull(activation);
+        assertTrue(activation.getMinLatencyMillis() > Duration.ofHours(22).toMillis());
+        assertTrue(activation.getMinLatencyMillis() < Duration.ofHours(26).toMillis());
+        verifyWifiShutsDownAfterSkip();
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    public void skippingPreparedAlarmKeepsWifiForAnotherRadioAlarmInFourMinutes() {
+        SimpleTime first = prepareRadioAlarmForSkip();
+        SimpleTime next = radioAlarmIn(4);
+        SqliteIntentService.saveTime(context, next);
+        SqliteIntentService.skipAlarm(context, first);
+
+        JobInfo activation = jobs.getPendingJob(JOB_ID_ALARM_WIFI);
+        assertNotNull(activation);
+        assertEquals(next.getMillis(), activation.getExtras().getLong("alarmTimeMillis"));
+        assertNull(jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN));
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30));
+        runWifiShutdownJob();
+        assertTrue(wifi.isWifiEnabled());
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    public void skippingPreparedAlarmAllowsShutdownWhenNextRadioAlarmIsLater() {
+        SimpleTime first = prepareRadioAlarmForSkip();
+        SimpleTime next = radioAlarmIn(10);
+        SqliteIntentService.saveTime(context, next);
+        SqliteIntentService.skipAlarm(context, first);
+
+        JobInfo activation = jobs.getPendingJob(JOB_ID_ALARM_WIFI);
+        assertNotNull(activation);
+        assertEquals(next.getMillis(), activation.getExtras().getLong("alarmTimeMillis"));
+        verifyWifiShutsDownAfterSkip();
+    }
+
+    private SimpleTime prepareRadioAlarmForSkip() {
+        return prepareRadioAlarmForSkip(radioAlarmIn(2));
+    }
+
+    private SimpleTime prepareRadioAlarmForSkip(SimpleTime first) {
+        preferences.edit().putString("radioStreamWifiAfterAlarm", "0").commit();
+        SqliteIntentService.saveTime(context, first);
+        runActivationJob(jobs.getPendingJob(JOB_ID_ALARM_WIFI));
+        assertTrue(wifi.isWifiEnabled());
+        assertNull(jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN));
+        return first;
+    }
+
+    private SimpleTime radioAlarmIn(int minutes) {
+        SimpleTime alarm = new SimpleTime(System.currentTimeMillis() + minutes * 60000L);
+        alarm.isActive = true;
+        alarm.radioStationIndex = 0;
+        return alarm;
+    }
+
+    private void verifyWifiShutsDownAfterSkip() {
+        JobInfo shutdown = jobs.getPendingJob(JOB_ID_WIFI_SHUTDOWN);
+        assertNotNull(shutdown);
+        assertEquals(30000L, shutdown.getMinLatencyMillis());
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(29));
+        assertTrue(wifi.isWifiEnabled());
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+        runWifiShutdownJob();
+        assertFalse(wifi.isWifiEnabled());
+    }
+
+    @Test
     public void cancelledPreparationDoesNotKeepWifiReserved() {
         runActivationJob(scheduleUpcomingRadioAlarm());
         AlarmWifiService.cancelJob(context);

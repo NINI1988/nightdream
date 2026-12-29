@@ -312,8 +312,16 @@ public class AlarmClockView extends View {
         return new Point((int) e.getX(), (int) e.getY());
     }
 
-    public boolean onTouchEvent(MotionEvent e) {
-        Log.d(TAG, String.format("onTouchEvent: %d", e.getAction()));
+    @Override
+    public boolean onTouchEvent(@NonNull MotionEvent e) {
+        int action = e.getActionMasked();
+        Log.d(TAG, "onTouchEvent: " + action);
+
+        // A lock or a ringing alarm can change the visible controls mid-gesture.
+        if (action == MotionEvent.ACTION_CANCEL) {
+            mGestureDetector.onTouchEvent(e);
+            return resetTouchState();
+        }
 
         // the view should be visible before the user interacts with it
         if (!isClickable() || locked) return false;
@@ -330,6 +338,21 @@ public class AlarmClockView extends View {
             return mGestureDetector.onTouchEvent(e) || handleAlarmSetEvents(e);
         }
         return false;
+    }
+
+    private boolean resetTouchState() {
+        boolean handled = isInteractive();
+        FingerDown = false;
+        FingerDownDeleteAlarm = false;
+        isSliding = false;
+        sliderHandleX = -1;
+        userChangesAlarmTime = false;
+        lastMoveEventY = null;
+        if (isPowerNapMode()) {
+            postAlarmTime();
+        }
+        invalidate();
+        return handled;
     }
 
     private boolean handleAlarmSetEvents(MotionEvent e) {
@@ -372,9 +395,8 @@ public class AlarmClockView extends View {
                 this.lastMoveEventY = tY;
                 break;
             case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
                 if (!FingerDown) return false;
-                if (e.getAction() == MotionEvent.ACTION_UP && dist > touch_zone_radius) {
+                if (dist > touch_zone_radius) {
                     if (isPowerNapMode()) {
                         Calendar nap = calculatePowerNapTime(tX);
                         cancelAlarm();
@@ -385,13 +407,7 @@ public class AlarmClockView extends View {
                     }
                     setAlarm();
                 }
-                FingerDown = false;
-                userChangesAlarmTime = false;
-                if (isPowerNapMode()) {
-                    postAlarmTime();
-                }
-                this.invalidate();
-                this.lastMoveEventY = null;
+                resetTouchState();
                 break;
         }
         return false;
@@ -412,7 +428,6 @@ public class AlarmClockView extends View {
                 }
                 return false;
             case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
                 FingerDownDeleteAlarm = false;
                 invalidate();
                 return false;
@@ -447,7 +462,6 @@ public class AlarmClockView extends View {
                 }
                 break;
             case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
                 if (isSliding) {
                     float totalSwipe = sliderHandleX - centerX;
                     float threshold = actualSliderWidth / 4;

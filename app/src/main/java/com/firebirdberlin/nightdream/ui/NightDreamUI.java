@@ -324,6 +324,8 @@ public class NightDreamUI {
     private float LIGHT_VALUE_DARK = 4.2f;
     private boolean blinkStateOn = false;
     private boolean shallMoveClock = false;
+    private float clockXBeforeMove;
+    private float clockYBeforeMove;
     View.OnTouchListener onTouchListenerClockLayout = new View.OnTouchListener() {
         @Override
         public boolean onTouch(View v, MotionEvent e) {
@@ -341,7 +343,7 @@ public class NightDreamUI {
                     break;
                 case MotionEvent.ACTION_UP:
                     v.performClick();
-                    disableMoveClock();
+                    finishMoveClock(true);
                     break;
             }
             return false;
@@ -580,6 +582,8 @@ public class NightDreamUI {
     }
 
     private void enableMoveClock() {
+        clockXBeforeMove = clockLayout.getX();
+        clockYBeforeMove = clockLayout.getY();
         shallMoveClock = true;
         Drawable bg = ContextCompat.getDrawable(mContext, R.drawable.border);
         clockLayout.setupBackground(bg);
@@ -599,12 +603,16 @@ public class NightDreamUI {
         }
     };
 
-    private void disableMoveClock() {
-        Configuration config = getConfiguration();
-        settings.setPositionClock(clockLayout.getX(), clockLayout.getY(), config.orientation);
+    private void finishMoveClock(boolean save) {
+        if (save) {
+            settings.setPositionClock(clockLayout.getX(), clockLayout.getY(),
+                    getConfiguration().orientation);
+        } else {
+            clockLayout.setX(clockXBeforeMove);
+            clockLayout.setY(clockYBeforeMove);
+        }
         shallMoveClock = false;
         clockLayout.setupBackground(null);
-
     }
     public Runnable initClockLayout = new Runnable() {
         @Override
@@ -634,6 +642,9 @@ public class NightDreamUI {
     }
 
     public void setLocked(boolean on) {
+        if (on && shallMoveClock) {
+            finishMoveClock(false);
+        }
         this.locked = on;
         lockUI(on);
     }
@@ -2064,10 +2075,15 @@ public class NightDreamUI {
     }
 
     public boolean onTouch(View view, MotionEvent e) {
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
             controlsAtDown = controlsVisible;
         }
+        if (action == MotionEvent.ACTION_CANCEL && shallMoveClock) {
+            finishMoveClock(false);
+        }
         if (locked) {
+            if (action != MotionEvent.ACTION_DOWN) return true;
             showAlarmClock();
             removeCallbacks(hideAlarmClock);
             handler.postDelayed(hideAlarmClock, 5000);

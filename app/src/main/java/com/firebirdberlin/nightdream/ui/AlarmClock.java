@@ -290,10 +290,11 @@ public class AlarmClock extends RelativeLayout {
 
             @Override
             public boolean onTouch(View view, MotionEvent motionEvent) {
+                int action = motionEvent.getActionMasked();
                 if (AlarmHandlerService.alarmIsRunning() || !isClickable()) {
-                    return false;
+                    if (!hasUserInteraction) return false;
+                    action = MotionEvent.ACTION_CANCEL;
                 }
-                int action = motionEvent.getAction();
                 float x = motionEvent.getX();
                 float rawX = motionEvent.getRawX();
                 float rawY = motionEvent.getRawY();

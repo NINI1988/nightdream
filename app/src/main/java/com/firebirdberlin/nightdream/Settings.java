@@ -115,6 +115,8 @@ public class Settings {
     public boolean showWeatherMenu = true;
     public boolean showSmartHomeMenu = true;
     public boolean showTimerMenu = false;
+    public boolean showNotificationMenu;
+    public boolean showRingingAlarmLabel;
     public boolean showWifiStatus = true;
     public boolean showApparentTemperature = false;
     public boolean showTemperature = true;
@@ -589,6 +591,8 @@ public class Settings {
         showWeatherMenu = settings.getBoolean("showWeatherMenu", true);
         showSmartHomeMenu = settings.getBoolean("showSmartHomeMenu", true);
         showTimerMenu = settings.getBoolean("showTimerMenu", false);
+        showNotificationMenu = settings.getBoolean("showNotificationMenu", false);
+        showRingingAlarmLabel = settings.getBoolean("showRingingAlarmLabel", false);
         showWifiStatus = settings.getBoolean("showWifiStatus", true);
         showApparentTemperature = settings.getBoolean("showApparentTemperature", false);
         showPollen = settings.getBoolean("showPollen", false);
@@ -1219,24 +1223,12 @@ public class Settings {
     }
 
     public void setBrightnessOffset(float value) {
-        SharedPreferences.Editor prefEditor = settings.edit();
-        prefEditor.putInt("brightness_offset", (int) (value * 100));
-        // TODO This decreases the night mode brightness ... do we want to keep it ?
-        if (!autoBrightness && value < nightModeBrightness) {
-            nightModeBrightness = value;
-            prefEditor.putFloat("nightModeBrightness", value);
-        }
-        prefEditor.apply();
+        settings.edit().putInt("brightness_offset", Math.round(value * 100)).apply();
     }
 
     public void setNightModeBrightness(float value) {
         nightModeBrightness = value;
-        SharedPreferences.Editor prefEditor = settings.edit();
-        prefEditor.putFloat("nightModeBrightness", value);
-        if (!autoBrightness && value > getBrightnessOffset()) {
-            prefEditor.putInt("brightness_offset", (int) (value * 100));
-        }
-        prefEditor.apply();
+        settings.edit().putFloat("nightModeBrightness", value).apply();
     }
 
     public void setMinIlluminance(float value) {

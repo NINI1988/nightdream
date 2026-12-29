@@ -52,7 +52,9 @@ try {
     foreach ($scenario in @(
         'orderlyAlarmStopThenReopenedAppAndRadioSchedulesWifiShutdown',
         'backgroundAlarmKeepsWifiAcrossActivityRestart',
-        'backgroundRadioKeepsWifiAcrossActivityRestart'
+        'backgroundRadioKeepsWifiAcrossActivityRestart',
+        'oneMinuteRadioSnoozeKeepsWifi',
+        'fourMinuteRadioSnoozeKeepsWifi'
     )) {
         Reset-TestInstallation
         Write-Host "Lifecycle scenario: $scenario"

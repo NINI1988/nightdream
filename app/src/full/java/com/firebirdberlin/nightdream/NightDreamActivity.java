@@ -512,7 +512,6 @@ public class NightDreamActivity extends BillingHelperActivity
             setupFlashlight();
             setupRadioStreamUI();
             setupAlarmClockIcon();
-            setupNotificationActivityIcon();
 
             showToastIfNotCharging();
 
@@ -726,6 +725,7 @@ public class NightDreamActivity extends BillingHelperActivity
 
     @Override
     public boolean onTouch(View view, MotionEvent e) {
+        if (nightDreamUI.handleBrightnessTouch(view, e)) return true;
         boolean handled = mGestureDetector.onTouchEvent(e);
         if (nightDreamUI.handleVolumeSwipe(view, e)) return true;
         if (e.getAction() == MotionEvent.ACTION_UP) {
@@ -837,18 +837,6 @@ public class NightDreamActivity extends BillingHelperActivity
         if (alarmClockIcon != null) {
             alarmClockIcon.setVisibility(View.VISIBLE);
             Utility.setIconSize(this, alarmClockIcon);
-        }
-    }
-
-    private void setupNotificationActivityIcon() {
-        ImageView notificationActivityIcon = findViewById(R.id.notification_activity_icon);
-        if (notificationActivityIcon != null) {
-            if (BuildConfig.DEBUG) {
-                notificationActivityIcon.setVisibility(View.VISIBLE);
-                Utility.setIconSize(this, notificationActivityIcon);
-            } else {
-                notificationActivityIcon.setVisibility(View.GONE);
-            }
         }
     }
 

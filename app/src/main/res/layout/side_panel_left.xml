@@ -94,7 +94,7 @@
             android:focusable="true"
             android:onClick="onNotificationActivityClick"
             android:padding="5dp"
-            android:visibility="visible"
+            android:visibility="gone"
             app:srcCompat="@drawable/ic_email" />
 
 </com.firebirdberlin.nightdream.ui.SidePanel>

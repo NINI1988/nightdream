@@ -64,6 +64,7 @@ public class AlarmClock extends RelativeLayout {
     private final TextView alarmTimeTextView;
     protected AlarmClockView alarmClockView;
     private int customSecondaryColor = Color.parseColor("#C2C2C2");
+    private boolean showRingingAlarmLabel;
     private boolean hasUserInteraction = false;
     private SimpleTime currentlyActiveAlarm = null;
     private final OnTouchListener onTouchListener;
@@ -116,10 +117,7 @@ public class AlarmClock extends RelativeLayout {
         alarmClockView.setOnAlarmChangedListener(alarmString -> {
             Log.i(TAG, "onAlarmChanged() alarmString: " + alarmString);
             alarmTimeTextView.setText(alarmString);
-            alarmTimeTextView.setVisibility((alarmString.isEmpty() || alarmClockView.isUserChangesAlarmTime()) ? GONE : VISIBLE);
-            alarmTimeTextView.setSelected(true);
             updateLabel();
-            alarmTimeTextView.invalidate();
         });
     }
 
@@ -222,28 +220,23 @@ public class AlarmClock extends RelativeLayout {
         updateLabel();
     }
 
+    void setShowRingingAlarmLabel(boolean show) {
+        showRingingAlarmLabel = show;
+        updateLabel();
+    }
+
     private void updateLabel() {
+        boolean ringing = AlarmHandlerService.alarmIsRunning();
+        boolean visible = ringing ? showRingingAlarmLabel
+                : !alarmClockView.isUserChangesAlarmTime() && alarmTimeTextView.length() > 0;
+        alarmTimeTextView.setVisibility(visible ? VISIBLE : GONE);
+        if (!visible) return;
+
         LayoutParams lp = (LayoutParams) alarmTimeTextView.getLayoutParams();
-        if (lp == null) {
-            return;
-        }
+        if (lp == null) return;
         lp.addRule(RelativeLayout.CENTER_HORIZONTAL);
         lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
-
-        if (AlarmHandlerService.alarmIsRunning()) {
-            if (getUseAlarmStopSlider()) {
-                lp.bottomMargin = Utility.dpToPx(getContext(), 60);
-            }
-            alarmTimeTextView.setVisibility(VISIBLE);
-        } else {
-            String alarmString = alarmClockView.getAlarmTimeFormatted();
-            if (alarmString.isEmpty() || alarmClockView.isUserChangesAlarmTime()) {
-                alarmTimeTextView.setVisibility(GONE);
-            } else {
-                alarmTimeTextView.setVisibility(VISIBLE);
-                lp.bottomMargin = Utility.dpToPx(getContext(), 8);
-            }
-        }
+        lp.bottomMargin = Utility.dpToPx(getContext(), ringing && getUseAlarmStopSlider() ? 60 : 8);
         alarmTimeTextView.setLayoutParams(lp);
         alarmTimeTextView.setSelected(true);
         alarmTimeTextView.requestLayout();
@@ -297,10 +290,11 @@ public class AlarmClock extends RelativeLayout {
 
             @Override
             public boolean onTouch(View view, MotionEvent motionEvent) {
+                int action = motionEvent.getActionMasked();
                 if (AlarmHandlerService.alarmIsRunning() || !isClickable()) {
-                    return false;
+                    if (!hasUserInteraction) return false;
+                    action = MotionEvent.ACTION_CANCEL;
                 }
-                int action = motionEvent.getAction();
                 float x = motionEvent.getX();
                 float rawX = motionEvent.getRawX();
                 float rawY = motionEvent.getRawY();

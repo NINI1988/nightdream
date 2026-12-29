@@ -29,7 +29,7 @@ import java.util.Set;
 
 public class SettingsTest {
 
-    private static class TestSharedPreferences implements SharedPreferences {
+    public static class TestSharedPreferences implements SharedPreferences {
         private final Map<String, Object> map = new HashMap<>();
 
         @Override

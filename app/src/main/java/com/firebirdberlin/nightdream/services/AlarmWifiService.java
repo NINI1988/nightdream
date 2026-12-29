@@ -53,6 +53,7 @@ public class AlarmWifiService extends JobService {
     private static final String EXTRA_ALARM_TIME = "alarmTimeMillis";
     private static final long NETWORK_CHECK_INTERVAL_MILLIS = 500L;
     private static final int MAX_NETWORK_CHECK_ATTEMPTS = 120;
+    private static final long WIFI_PREPARATION_MILLIS = 5L * 60L * 1000L;
     private static final long WIFI_SHUTDOWN_DELAY_MILLIS = 30000L;
     private static final Object WIFI_LOCK = new Object();
     // Playback ownership belongs to this process; only scheduled preparation is persistent.
@@ -250,20 +251,22 @@ public class AlarmWifiService extends JobService {
         builder.setPersisted(true);
         builder.setRequiresCharging(false);
         long alarmTime = nextAlarmTime.getMillis();
+        long now = System.currentTimeMillis();
+        long delay = Math.max(0L, alarmTime - now - WIFI_PREPARATION_MILLIS);
         PersistableBundle extras = new PersistableBundle();
         extras.putLong(EXTRA_ALARM_TIME, alarmTime);
         builder.setExtras(extras);
         synchronized (WIFI_LOCK) {
-            SharedPreferences preferences = preferences(context);
-            if (preferences.getLong(PREF_PREPARATION_UNTIL, 0L) != alarmTime) {
-                preferences.edit().remove(PREF_PREPARATION_UNTIL).apply();
+            // Register immediately when preparation is due, before Android dispatches either job.
+            if (delay == 0L && alarmTime > now) {
+                registerAlarmPreparation(context, alarmTime);
+            } else {
+                preferences(context).edit().putLong(PREF_SCHEDULED_ALARM, alarmTime)
+                        .remove(PREF_PREPARATION_UNTIL).apply();
+                scheduleShutdownIfUnused(context);
             }
-            preferences.edit().putLong(PREF_SCHEDULED_ALARM, alarmTime).apply();
-            scheduleShutdownIfUnused(context);
         }
 
-        long fiveMinutes = 5L * 60L * 1000L;
-        long delay = Math.max(0L, nextAlarmTime.getMillis() - fiveMinutes - System.currentTimeMillis());
         builder.setMinimumLatency(delay);
         builder.setOverrideDeadline(delay + 30000L);
 
@@ -271,6 +274,13 @@ public class AlarmWifiService extends JobService {
         if (jobScheduler != null && jobScheduler.schedule(builder.build()) != JobScheduler.RESULT_SUCCESS) {
             Log.e(TAG, "Unable to schedule WiFi activation");
         }
+    }
+
+    private static void registerAlarmPreparation(Context context, long alarmTime) {
+        preferences(context).edit()
+                .putLong(PREF_SCHEDULED_ALARM, alarmTime)
+                .putLong(PREF_PREPARATION_UNTIL, alarmTime).apply();
+        cancelShutdownJob(context);
     }
 
     public static void cancelJob(Context context) {
@@ -283,7 +293,10 @@ public class AlarmWifiService extends JobService {
         if (jobScheduler != null) {
             jobScheduler.cancel(Config.JOB_ID_ALARM_WIFI);
         }
-        preferences(context).edit().remove(PREF_SCHEDULED_ALARM).apply();
+        synchronized (WIFI_LOCK) {
+            preferences(context).edit().remove(PREF_SCHEDULED_ALARM)
+                    .remove(PREF_PREPARATION_UNTIL).apply();
+        }
     }
 
     public static void restoreAfterAlarm(Context context) {
@@ -308,11 +321,14 @@ public class AlarmWifiService extends JobService {
     }
 
     static boolean hasWifiUsers(@NonNull Context context, long nowMillis) {
+        return !Utility.isEmpty(activeTokens) || isPreparingAlarm(context, nowMillis);
+    }
+
+    private static boolean isPreparingAlarm(Context context, long nowMillis) {
         SharedPreferences preferences = preferences(context);
         long preparationUntil = preferences.getLong(PREF_PREPARATION_UNTIL, 0L);
-        boolean preparing = preparationUntil > nowMillis
+        return preparationUntil > nowMillis
                 && preparationUntil == preferences.getLong(PREF_SCHEDULED_ALARM, 0L);
-        return !Utility.isEmpty(activeTokens) || preparing;
     }
 
     private static void scheduleShutdownIfUnused(Context context) {
@@ -396,7 +412,7 @@ public class AlarmWifiService extends JobService {
                 if (new Settings(this).radioStreamActivateWiFi
                         && alarmTime > System.currentTimeMillis()
                         && alarmTime == preferences.getLong(PREF_SCHEDULED_ALARM, 0L)) {
-                    preferences.edit().putLong(PREF_PREPARATION_UNTIL, alarmTime).apply();
+                    registerAlarmPreparation(this, alarmTime);
                     enableWifiForUse(this);
                 }
             }

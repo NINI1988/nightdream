@@ -87,7 +87,6 @@ public class AlarmClockView extends View {
     private boolean FingerDownDeleteAlarm = false;
     private boolean useAlarmSwipeGesture = false;
     private String alarmSwipeMode = Settings.ALARM_SWIPE_MODE_ALARM;
-    private int currentNapMinutes = 5;
     public boolean useAlarmStopSlider = false;
     private boolean useSingleTap = true;
     private boolean useLongPress = false;
@@ -247,19 +246,17 @@ public class AlarmClockView extends View {
         return (remainingMillis - 1) % 60000L + 1;
     }
 
-    private void calculatePowerNapTime(float x) {
+    private Calendar calculatePowerNapTime(float x) {
         int w = getWidth();
         float startX = paddingHorizontal + touch_zone_radius;
         float endX = (float) w - paddingHorizontal - touch_zone_radius;
-        currentNapMinutes = calculatePowerNapMinutes(x, startX, endX);
+        int minutes = calculatePowerNapMinutes(x, startX, endX);
 
         Calendar cal = Calendar.getInstance();
-        cal.add(Calendar.MINUTE, currentNapMinutes);
-        setAlarmTime(
-                cal.get(Calendar.HOUR_OF_DAY),
-                cal.get(Calendar.MINUTE),
-                cal.get(Calendar.SECOND)
-        );
+        cal.add(Calendar.MINUTE, minutes);
+        previewText = String.format(Locale.US, "+%d min - %s", minutes,
+                Utility.getTimeFormatted(ctx, cal));
+        return cal;
     }
 
     public boolean isUserChangesAlarmTime() {
@@ -283,7 +280,7 @@ public class AlarmClockView extends View {
         postAlarmTime();
     }
 
-    private void postAlarmTime() {
+    void postAlarmTime() {
         if (listener != null) {
             listener.onAlarmChanged(getAlarmTimeFormatted());
         }
@@ -315,8 +312,16 @@ public class AlarmClockView extends View {
         return new Point((int) e.getX(), (int) e.getY());
     }
 
-    public boolean onTouchEvent(MotionEvent e) {
-        Log.d(TAG, String.format("onTouchEvent: %d", e.getAction()));
+    @Override
+    public boolean onTouchEvent(@NonNull MotionEvent e) {
+        int action = e.getActionMasked();
+        Log.d(TAG, "onTouchEvent: " + action);
+
+        // A lock or a ringing alarm can change the visible controls mid-gesture.
+        if (action == MotionEvent.ACTION_CANCEL) {
+            mGestureDetector.onTouchEvent(e);
+            return resetTouchState();
+        }
 
         // the view should be visible before the user interacts with it
         if (!isClickable() || locked) return false;
@@ -335,6 +340,21 @@ public class AlarmClockView extends View {
         return false;
     }
 
+    private boolean resetTouchState() {
+        boolean handled = isInteractive();
+        FingerDown = false;
+        FingerDownDeleteAlarm = false;
+        isSliding = false;
+        sliderHandleX = -1;
+        userChangesAlarmTime = false;
+        lastMoveEventY = null;
+        if (isPowerNapMode()) {
+            postAlarmTime();
+        }
+        invalidate();
+        return handled;
+    }
+
     private boolean handleAlarmSetEvents(MotionEvent e) {
         if (alarmIsRunning()) return false;
         float tX = e.getX();
@@ -350,7 +370,6 @@ public class AlarmClockView extends View {
                 // Allow start only in the lower left corner
                 if (dist > quiet_zone_size && cornerLeft.isInside(click)) { // left corner
                     FingerDown = true;
-                    currentNapMinutes = 5;
                     this.invalidate();
                     this.lastMoveEventY = tY;
                     this.lastMinSinceDragStart = 0;
@@ -359,16 +378,18 @@ public class AlarmClockView extends View {
                 return false;
             case MotionEvent.ACTION_MOVE:
                 if (!FingerDown) return false;
-                if (dist > touch_zone_radius) {
-                    userChangesAlarmTime = true;
-                    cancelAlarm();
-                    if (isPowerNapMode()) {
+                boolean wasChanging = userChangesAlarmTime;
+                userChangesAlarmTime = dist > touch_zone_radius;
+                if (isPowerNapMode()) {
+                    if (userChangesAlarmTime) {
                         calculatePowerNapTime(tX);
-                    } else {
-                        XYtotime(tX, tY);
                     }
-                } else {
-                    userChangesAlarmTime = false;
+                    if (wasChanging != userChangesAlarmTime) {
+                        postAlarmTime();
+                    }
+                } else if (userChangesAlarmTime) {
+                    cancelAlarm();
+                    XYtotime(tX, tY);
                 }
                 this.invalidate();
                 this.lastMoveEventY = tY;
@@ -377,16 +398,16 @@ public class AlarmClockView extends View {
                 if (!FingerDown) return false;
                 if (dist > touch_zone_radius) {
                     if (isPowerNapMode()) {
-                        calculatePowerNapTime(tX);
+                        Calendar nap = calculatePowerNapTime(tX);
+                        cancelAlarm();
+                        setAlarmTime(nap.get(Calendar.HOUR_OF_DAY), nap.get(Calendar.MINUTE),
+                                nap.get(Calendar.SECOND));
                     } else {
                         XYtotime(tX, tY);
                     }
                     setAlarm();
                 }
-                FingerDown = false;
-                userChangesAlarmTime = false;
-                this.invalidate();
-                this.lastMoveEventY = null;
+                resetTouchState();
                 break;
         }
         return false;
@@ -441,7 +462,6 @@ public class AlarmClockView extends View {
                 }
                 break;
             case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
                 if (isSliding) {
                     float totalSwipe = sliderHandleX - centerX;
                     float threshold = actualSliderWidth / 4;
@@ -512,10 +532,7 @@ public class AlarmClockView extends View {
         time.second = second;
         time.soundUri = Settings.getDefaultAlarmTone(ctx);
         time.radioStationIndex = Settings.getDefaultRadioStation(ctx);
-        String formatted = Utility.getTimeFormatted(ctx, time.getCalendar());
-        previewText = isPowerNapMode()
-                ? String.format(Locale.US, "+%d min - %s", currentNapMinutes, formatted)
-                : formatted;
+        previewText = Utility.getTimeFormatted(ctx, time.getCalendar());
         postAlarmTime();
     }
 
@@ -556,7 +573,7 @@ public class AlarmClockView extends View {
             }
         }
 
-        if (userChangesAlarmTime && time != null) {
+        if (userChangesAlarmTime) {
             drawTimePreview(canvas, w);
         }
     }
@@ -711,7 +728,8 @@ public class AlarmClockView extends View {
         if (locked) return false;
         if (!useSingleTap && !useLongPress) return false;
         if (alarmIsRunning()) return !useAlarmStopSlider;
-        return (isAlarmSet() && !time.isRecurring()) || userChangesAlarmTime;
+        if (userChangesAlarmTime) return !isPowerNapMode();
+        return isAlarmSet() && !time.isRecurring();
 
     }
 

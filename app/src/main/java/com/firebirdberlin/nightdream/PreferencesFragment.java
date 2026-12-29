@@ -113,7 +113,7 @@ public class PreferencesFragment extends PreferenceFragmentCompat {
         }
     };
 
-    public static final String TAG = "PreferencesFragment";
+    public static final String TAG = PreferencesFragment.class.getSimpleName();
     public static final String PREFS_KEY = "NightDream preferences";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Vector<AlertDialog> dialogs = new Vector<>();
@@ -555,6 +555,9 @@ public class PreferencesFragment extends PreferenceFragmentCompat {
                     break;
                 case "display":
                     setPreferencesFromResource(R.xml.preferences_display, rootKey);
+                    if (!BuildConfig.DEBUG) {
+                        removePreference("showNotificationMenu");
+                    }
                     break;
                 case "background":
                     setPreferencesFromResource(R.xml.preferences_background, rootKey);

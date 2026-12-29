@@ -19,8 +19,18 @@
         app:title="@string/show_timer_menu" />
 
     <SwitchPreferenceCompat
+        app:defaultValue="false"
+        app:key="showNotificationMenu"
+        app:title="@string/show_notification_menu" />
+
+    <SwitchPreferenceCompat
         app:defaultValue="true"
         app:key="showWifiStatus"
         app:title="@string/show_wifi_status" />
+
+    <SwitchPreferenceCompat
+        app:defaultValue="false"
+        app:key="showRingingAlarmLabel"
+        app:title="@string/show_ringing_alarm_label" />
 
 </PreferenceScreen>

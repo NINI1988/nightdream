@@ -16,17 +16,54 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.drawable.Drawable;
 import android.net.ConnectivityManager;
-import android.net.NetworkInfo;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.wifi.WifiManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.AttributeSet;
 import android.widget.TextView;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.drawable.DrawableCompat;
 
 import com.firebirdberlin.nightdream.R;
 
+import java.util.HashSet;
+import java.util.Set;
+
 public class WifiStatusView extends TextView {
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ConnectivityManager connectivity;
+    private final WifiManager wifi;
+    @Nullable private WifiCallback callback;
+
+    private class WifiCallback extends ConnectivityManager.NetworkCallback {
+        private final Set<Network> networks = new HashSet<>();
+
+        @Override
+        public void onAvailable(@NonNull Network network) {
+            mainHandler.post(() -> {
+                if (callback != this) return;
+                networks.add(network);
+                setText(R.string.wifi_status_connected);
+            });
+        }
+
+        @Override
+        public void onLost(@NonNull Network network) {
+            mainHandler.post(() -> {
+                if (callback != this) return;
+                networks.remove(network);
+                if (networks.isEmpty()) {
+                    setText(R.string.wifi_status_connecting);
+                }
+            });
+        }
+    }
+
     private final BroadcastReceiver wifiStateReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -36,9 +73,12 @@ public class WifiStatusView extends TextView {
     private boolean receiverRegistered;
     private boolean displayEnabled = true;
 
-    public WifiStatusView(Context context, @Nullable AttributeSet attrs) {
+    public WifiStatusView(@NonNull Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
-        Drawable wifiIcon = DrawableCompat.wrap(getResources().getDrawable(R.drawable.ic_wifi_status));
+        connectivity = context.getSystemService(ConnectivityManager.class);
+        wifi = context.getApplicationContext().getSystemService(WifiManager.class);
+        Drawable wifiIcon = DrawableCompat.wrap(
+                getResources().getDrawable(R.drawable.ic_wifi_status, context.getTheme()));
         setCompoundDrawablesRelativeWithIntrinsicBounds(wifiIcon, null, null, null);
         setCompoundDrawablePadding((int) (4 * getResources().getDisplayMetrics().density));
     }
@@ -48,7 +88,6 @@ public class WifiStatusView extends TextView {
         super.onAttachedToWindow();
         IntentFilter filter = new IntentFilter();
         filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
-        filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
         getContext().registerReceiver(wifiStateReceiver, filter);
         receiverRegistered = true;
         updateStatus();
@@ -56,6 +95,7 @@ public class WifiStatusView extends TextView {
 
     @Override
     protected void onDetachedFromWindow() {
+        stopWatchingWifi();
         if (receiverRegistered) {
             getContext().unregisterReceiver(wifiStateReceiver);
             receiverRegistered = false;
@@ -64,20 +104,30 @@ public class WifiStatusView extends TextView {
     }
 
     public void updateStatus() {
-        WifiManager wifiManager = (WifiManager) getContext().getApplicationContext()
-                .getSystemService(Context.WIFI_SERVICE);
-        if (wifiManager == null || !wifiManager.isWifiEnabled()) {
+        if (!displayEnabled || wifi == null || !wifi.isWifiEnabled()) {
+            stopWatchingWifi();
             setVisibility(GONE);
             return;
         }
 
-        ConnectivityManager connectivityManager = (ConnectivityManager) getContext()
-                .getSystemService(Context.CONNECTIVITY_SERVICE);
-        NetworkInfo wifiNetwork = connectivityManager == null
-                ? null : connectivityManager.getNetworkInfo(ConnectivityManager.TYPE_WIFI);
-        setText(wifiNetwork != null && wifiNetwork.isConnected()
-                ? R.string.wifi_status_connected : R.string.wifi_status_connecting);
-        setVisibility(displayEnabled ? VISIBLE : GONE);
+        if (callback == null) {
+            setText(R.string.wifi_status_connecting);
+            if (receiverRegistered && connectivity != null) {
+                NetworkRequest request = new NetworkRequest.Builder()
+                        .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                        .build();
+                callback = new WifiCallback();
+                connectivity.registerNetworkCallback(request, callback);
+            }
+        }
+        setVisibility(VISIBLE);
+    }
+
+    private void stopWatchingWifi() {
+        if (callback != null) {
+            connectivity.unregisterNetworkCallback(callback);
+            callback = null;
+        }
     }
 
     public void setDisplayEnabled(boolean enabled) {

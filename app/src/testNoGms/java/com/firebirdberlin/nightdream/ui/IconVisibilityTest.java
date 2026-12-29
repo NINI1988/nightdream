@@ -24,7 +24,10 @@ import static org.robolectric.Shadows.shadowOf;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.net.wifi.WifiManager;
+import android.os.Looper;
 import android.view.View;
 
 import com.firebirdberlin.nightdream.NightDreamActivity;
@@ -38,10 +41,42 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowNetwork;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
 public class IconVisibilityTest {
+    @Test
+    public void wifiLabelTracksConnectionsWithoutWindowFocusChange() {
+        Context context = RuntimeEnvironment.getApplication();
+        WifiManager wifi = context.getSystemService(WifiManager.class);
+        ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
+        wifi.setWifiEnabled(true);
+        WifiStatusView view = new WifiStatusView(context, null);
+        view.onAttachedToWindow();
+        try {
+            assertEquals(context.getString(R.string.wifi_status_connecting), view.getText());
+            assertEquals(1, shadowOf(manager).getNetworkCallbacks().size());
+            ConnectivityManager.NetworkCallback callback =
+                    shadowOf(manager).getNetworkCallbacks().iterator().next();
+            Network first = ShadowNetwork.newInstance(101);
+            Network second = ShadowNetwork.newInstance(102);
+            callback.onAvailable(first);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(context.getString(R.string.wifi_status_connected), view.getText());
+            callback.onAvailable(second);
+            callback.onLost(first);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(context.getString(R.string.wifi_status_connected), view.getText());
+            callback.onLost(second);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(context.getString(R.string.wifi_status_connecting), view.getText());
+        } finally {
+            view.onDetachedFromWindow();
+        }
+        assertEquals(0, shadowOf(manager).getNetworkCallbacks().size());
+    }
+
     @Test
     public void disabledIconsAreHiddenAndEnabledIconsAreVisible() {
         Context context = RuntimeEnvironment.getApplication();

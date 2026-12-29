@@ -23,6 +23,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.AttributeSet;
 import android.util.Log;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 
@@ -206,6 +207,22 @@ public class BottomPanelLayout extends FrameLayout {
 
     public void setUserInteractionObserver(UserInteractionObserver o) {
         userInteractionObserver = o;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(@NonNull MotionEvent event) {
+        boolean wasInteractive = view.isInteractive();
+        boolean handled = super.dispatchTouchEvent(event);
+        boolean interactive = view.isInteractive();
+        if (interactive != wasInteractive) {
+            if (interactive) {
+                handler.removeCallbacks(hidePanel);
+            }
+            if (userInteractionObserver != null) {
+                userInteractionObserver.notifyAction();
+            }
+        }
+        return handled;
     }
 
     public void setUseAlarmSwipeGesture(boolean enabled, String mode) {
@@ -448,6 +465,8 @@ public class BottomPanelLayout extends FrameLayout {
 
     private void showAlarmView() {
         Log.d(TAG, "showAlarmView()");
+        // Removing the current touch target cancels a swipe during a power change.
+        if (view.getParent() == this) return;
         removeAllViews();
         clearViews();
         setPadding(0, 0, 0, 0);

@@ -412,6 +412,7 @@ public class AlarmClockView extends View {
                 }
                 return false;
             case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
                 FingerDownDeleteAlarm = false;
                 invalidate();
                 return false;

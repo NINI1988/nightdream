@@ -640,7 +640,9 @@ public class NightDreamUI {
 
     private void resetAlarmClockHideDelay() {
         removeCallbacks(hideAlarmClock);
-        handler.postDelayed(hideAlarmClock, 20000);
+        if (!alarmClock.isInteractive()) {
+            handler.postDelayed(hideAlarmClock, 20000);
+        }
     }
 
     private BrightnessGesture.Target brightnessTarget() {

@@ -137,10 +137,11 @@
 
 ## Testing
 
-- Tests use JUnit 4 (`returnDefaultValues = true`). Mockito and Robolectric are not available.
+- Tests use JUnit 4 (`returnDefaultValues = true`). Mockito is not available. Robolectric is available.
 - Keep new logic in plain Java classes without Android dependencies where possible so it can
   be unit tested.
 - Do not delete or weaken existing tests to make them pass.
+- When fixing bugs, create tests before implementing.
 
 ## General Development Rules
 

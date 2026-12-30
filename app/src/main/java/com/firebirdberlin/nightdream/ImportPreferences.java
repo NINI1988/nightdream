@@ -218,7 +218,7 @@ public class ImportPreferences {
                 time.radioStationIndex = alarmObj.optInt("radioStationIndex", -1);
                 time.soundUri = alarmObj.optString("soundUri", null);
                 time.vibrate = alarmObj.optBoolean("vibrate", false);
-                time.numAutoSnoozeCycles = alarmObj.optInt("numAutoSnoozeCycles", 0);
+                time.autoStopAtMillis = alarmObj.optLong("autoStopAtMillis", 0);
                 if (alarmObj.has("name") && !alarmObj.isNull("name")) {
                     time.name = alarmObj.getString("name");
                 }

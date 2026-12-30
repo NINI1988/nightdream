@@ -48,6 +48,7 @@ OR
     <string name="app_name">Éjszakai óra</string>
     <string name="appearance">Kinézet</string>
     <string name="auto_brightness">Automatikus fényerő</string>
+    <string name="automaticAlarmStop">Ébresztő automatikus leállítása ennyi idő után</string>
     <string name="autostartForNotificationsSummary">Új értesítések megjelenésekor aktiválja az alkalmazást.</string>
     <string name="autostartForNotificationsTitle">Értesítések</string>
     <string name="autostart_message_disabled">Kérlek kapcsold ki a képernyő védő beállitásokban, hogy automatikusan elinduljon.</string>
@@ -436,7 +437,6 @@ OR
     <string name="smart_home_permission_denied">A helyi hálózati hozzáférés engedélye megtagadva. Nem lehet csatlakozni a Fritz!Boxhoz.</string>
     <string name="smart_home_purchase_request">Irányítsd AVM intelligens otthoni eszközeidet a Pro verzióval</string>
     <string name="snoozeAfter">Automatikus szundi után</string>
-    <string name="snoozeCycles">Az automatikus szundi ciklus az automatikus leállítás előtt</string>
     <string name="snoozeTime">Szundi idő</string>
     <string name="snoozeUsingVolumeButtons">Szundi a hangerőgombokkal</string>
     <string name="speakTime">Ez az</string>

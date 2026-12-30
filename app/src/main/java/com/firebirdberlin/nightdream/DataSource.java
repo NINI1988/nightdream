@@ -109,7 +109,7 @@ public class DataSource {
         values.put(SQLiteDBHelper.AlarmEntry.COLUMN_NEXT_EVENT_AFTER, time.nextEventAfter);
         values.put(SQLiteDBHelper.AlarmEntry.COLUMN_RADIO_STATION_INDEX, time.radioStationIndex);
         values.put(SQLiteDBHelper.AlarmEntry.COLUMN_VIBRATE, time.vibrate);
-        values.put(SQLiteDBHelper.AlarmEntry.COLUMN_NUM_AUTO_SNOOZE_CYCLES, time.numAutoSnoozeCycles);
+        values.put(SQLiteDBHelper.AlarmEntry.COLUMN_AUTO_STOP_AT, time.autoStopAtMillis);
         values.put(SQLiteDBHelper.AlarmEntry.COLUMN_NAME, time.name);
         return values;
     }
@@ -194,7 +194,7 @@ public class DataSource {
                 SQLiteDBHelper.AlarmEntry.COLUMN_NEXT_EVENT_AFTER,
                 SQLiteDBHelper.AlarmEntry.COLUMN_RADIO_STATION_INDEX,
                 SQLiteDBHelper.AlarmEntry.COLUMN_VIBRATE,
-                SQLiteDBHelper.AlarmEntry.COLUMN_NUM_AUTO_SNOOZE_CYCLES,
+                SQLiteDBHelper.AlarmEntry.COLUMN_AUTO_STOP_AT,
                 SQLiteDBHelper.AlarmEntry.COLUMN_NAME
         };
 
@@ -217,7 +217,7 @@ public class DataSource {
         time.nextEventAfter = cursor.getLong(8);
         time.radioStationIndex = cursor.getInt(9);
         time.vibrate = (cursor.getInt(10) == 1);
-        time.numAutoSnoozeCycles = cursor.getInt(11);
+        time.autoStopAtMillis = cursor.getLong(11);
         time.name = cursor.getString(12);
         return time;
     }

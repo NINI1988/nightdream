@@ -20,7 +20,9 @@ package com.firebirdberlin.nightdream.services;
 
 import static android.content.Context.NOTIFICATION_SERVICE;
 
+import android.app.AlarmManager;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -38,11 +40,9 @@ import com.firebirdberlin.nightdream.events.OnAlarmStopped;
 import com.firebirdberlin.nightdream.models.SimpleTime;
 import com.firebirdberlin.nightdream.receivers.WakeUpReceiver;
 
-import java.util.Calendar;
-
-
 public class AlarmHandlerService extends BroadcastReceiver {
     private static final String TAG = AlarmHandlerService.class.getSimpleName();
+    private static final String ACTION_AUTO_STOP = "com.firebirdberlin.nightdream.ACTION_AUTO_STOP";
     private static final String ACTION_SKIP_ALARM = "com.firebirdberlin.nightdream.ACTION_SKIP_ALARM";
     private static final String ACTION_STOP_ALARM = "com.firebirdberlin.nightdream.ACTION_STOP_ALARM";
     private static final String ACTION_SNOOZE_ALARM = "com.firebirdberlin.nightdream.ACTION_SNOOZE_ALARM";
@@ -57,6 +57,13 @@ public class AlarmHandlerService extends BroadcastReceiver {
         AlarmWifiService.cancelAlarmNetworkWait();
         Settings settings = new Settings(context);
         SimpleTime alarmTime = getCurrentlyActiveAlarm();
+        if (alarmTime != null) {
+            if (alarmTime.autoStopAtMillis == 0) {
+                alarmTime.autoStopAtMillis = System.currentTimeMillis()
+                        + Settings.getAlarmAutoStopMillis(context);
+            }
+            scheduleAutoStop(context, alarmTime.autoStopAtMillis);
+        }
         PurchaseManager purchaseManager = PurchaseManager.getInstance(context);
 
         int radioStationIndex = -1;
@@ -102,16 +109,33 @@ public class AlarmHandlerService extends BroadcastReceiver {
     }
 
     public static void autoSnooze(final Context context) {
-        SimpleTime currentAlarm = getCurrentlyActiveAlarm();
-        if (currentAlarm != null
-                && currentAlarm.numAutoSnoozeCycles == Settings.getAutoSnoozeCycles(context)) {
-            stopAlarm(context);
-        } else {
-            snoozeAlarm(context, true);
+        snoozeAlarm(context, true);
+    }
+
+    private static PendingIntent autoStopIntent(Context context, long deadline, int flags) {
+        Intent intent = new Intent(context, AlarmHandlerService.class)
+                .setAction(ACTION_AUTO_STOP)
+                .putExtra("autoStopAtMillis", deadline);
+        return Utility.getImmutableBroadcast(context, 0, intent, flags);
+    }
+
+    private static void scheduleAutoStop(Context context, long deadline) {
+        AlarmManager manager = context.getSystemService(AlarmManager.class);
+        PendingIntent stop = autoStopIntent(context, deadline, PendingIntent.FLAG_CANCEL_CURRENT);
+        try {
+            manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, deadline, stop);
+        } catch (SecurityException e) {
+            Log.w(TAG, "Exact alarm unavailable for auto stop", e);
+            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, deadline, stop);
         }
     }
 
     public static void cancel(Context context) {
+        PendingIntent stop = autoStopIntent(context, 0, PendingIntent.FLAG_NO_CREATE);
+        if (stop != null) {
+            context.getSystemService(AlarmManager.class).cancel(stop);
+            stop.cancel();
+        }
         AlarmWifiService.cancelAlarmNetworkWait();
         WakeUpReceiver.cancelAlarm(context);
     }
@@ -198,20 +222,25 @@ public class AlarmHandlerService extends BroadcastReceiver {
 
     public static void snoozeAlarm(Context context, boolean isAutoSnooze) {
         SimpleTime currentAlarm = getCurrentlyActiveAlarm();
-        stopAlarm(context, false);
+        if (isAutoSnooze && currentAlarm == null) return;
+        long now = System.currentTimeMillis();
+        long next = now + Settings.getSnoozeTimeMillis(context);
+        long deadline = isAutoSnooze
+                ? currentAlarm.autoStopAtMillis : now + Settings.getAlarmAutoStopMillis(context);
+        if (isAutoSnooze && next >= deadline) {
+            stopAlarm(context);
+            return;
+        }
 
-        Calendar now = Calendar.getInstance();
-        SimpleTime time = new SimpleTime(
-                now.getTimeInMillis() + Settings.getSnoozeTimeMillis(context)
-        );
+        stopAlarm(context, false);
+        SimpleTime time = new SimpleTime(next);
+        // Honour an explicit snooze even if its pause spans the entire timeout.
+        time.autoStopAtMillis = next < deadline ? deadline : 0;
         time.isActive = true;
         time.name = (currentAlarm != null) ? currentAlarm.name : "S N O O Z E";
         time.soundUri = (currentAlarm != null) ? currentAlarm.soundUri : null;
         time.radioStationIndex = (currentAlarm != null) ? currentAlarm.radioStationIndex : -1;
         time.vibrate = currentAlarm != null && currentAlarm.vibrate;
-        time.numAutoSnoozeCycles = (currentAlarm != null && isAutoSnooze)
-                ? currentAlarm.numAutoSnoozeCycles + 1
-                : 0;
         boolean liveOnly = RadioPlaylistSnooze.prepare(context, time);
         SqliteIntentService.snooze(context, time);
         if (liveOnly) {
@@ -222,9 +251,16 @@ public class AlarmHandlerService extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         Log.d(TAG, TAG + " started");
+        if (intent == null) return;
         String action = intent.getAction();
 
-        if (ACTION_STOP_ALARM.equals(action)) {
+        if (ACTION_AUTO_STOP.equals(action)) {
+            SimpleTime alarm = getCurrentlyActiveAlarm();
+            long deadline = intent.getLongExtra("autoStopAtMillis", -1L);
+            if (alarm != null && alarm.autoStopAtMillis == deadline) {
+                stopAlarm(context);
+            }
+        } else if (ACTION_STOP_ALARM.equals(action)) {
             stopAlarm(context);
         } else if (ACTION_SKIP_ALARM.equals(action)) {
             Bundle bundle = intent.getExtras();

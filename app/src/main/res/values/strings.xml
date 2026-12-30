@@ -61,6 +61,7 @@ OR
     <string name="app_name">Night Clock</string>
     <string name="appearance">Appearance</string>
     <string name="auto_brightness">Auto brightness</string>
+    <string name="automaticAlarmStop">Stop alarm automatically after</string>
     <string name="autostartForNotificationsSummary">Activate the app when new notifications are shown.</string>
     <string name="autostartForNotificationsTitle">Notifications</string>
     <string name="autostart_message_disabled">Please disable screensavers (Daydream) to activate the autostart options.</string>
@@ -479,7 +480,6 @@ OR
     <string name="smart_home_permission_denied">Permission for local network access denied. Cannot connect to Fritz!Box.</string>
     <string name="smart_home_purchase_request">Control your AVM smart home devices with the Pro version</string>
     <string name="snoozeAfter">Auto snooze after</string>
-    <string name="snoozeCycles">Auto snooze cycles before auto stop</string>
     <string name="snoozeTime">Snooze time</string>
     <string name="snoozeUsingVolumeButtons">Snooze using the volume buttons</string>
     <string name="speakTime">It is</string>

@@ -48,6 +48,7 @@ OR
     <string name="app_name">Nattklocka</string>
     <string name="appearance">Utseende</string>
     <string name="auto_brightness">Automatisk ljusstyrka</string>
+    <string name="automaticAlarmStop">Stäng av alarmet automatiskt efter</string>
     <string name="autostartForNotificationsSummary">Aktivera appen då nya meddelanden visas.</string>
     <string name="autostartForNotificationsTitle">Meddelanden</string>
     <string name="autostart_message_disabled">Stäng av skärmsläckare för att kunna välja funktionen för autostart</string>
@@ -436,7 +437,6 @@ OR
     <string name="smart_home_permission_denied">Behörighet för lokal nätverksåtkomst nekad. Kan inte ansluta till Fritz!Box.</string>
     <string name="smart_home_purchase_request">Styr dina AVM smarta hemenheter med Pro-versionen</string>
     <string name="snoozeAfter">Automatisk snooze efter</string>
-    <string name="snoozeCycles">Auto snooze cykler före autostopp</string>
     <string name="snoozeTime">Snoozetid</string>
     <string name="snoozeUsingVolumeButtons">Snooze med volymknapparna</string>
     <string name="speakTime">Klockan är</string>

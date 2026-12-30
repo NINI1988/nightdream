@@ -258,7 +258,7 @@ public class ExportPreferences {
         alarmObj.put("radioStationIndex", alarm.radioStationIndex);
         alarmObj.put("soundUri", alarm.soundUri != null ? alarm.soundUri : "");
         alarmObj.put("vibrate", alarm.vibrate);
-        alarmObj.put("numAutoSnoozeCycles", alarm.numAutoSnoozeCycles);
+        alarmObj.put("autoStopAtMillis", alarm.autoStopAtMillis);
         if (alarm.name != null) {
             alarmObj.put("name", alarm.name);
         }

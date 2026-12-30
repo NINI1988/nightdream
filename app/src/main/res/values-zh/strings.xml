@@ -48,6 +48,7 @@ OR
     <string name="app_name">夜鐘</string>
     <string name="appearance">样式</string>
     <string name="auto_brightness">自動調節螢幕亮度</string>
+    <string name="automaticAlarmStop">自动停止闹钟的时间</string>
     <string name="autostartForNotificationsSummary">显示新通知时激活应用程序。</string>
     <string name="autostartForNotificationsTitle">通知</string>
     <string name="autostart_message_disabled">請停用螢幕保護程式以啟用啟動選項。</string>
@@ -435,7 +436,6 @@ OR
     <string name="smart_home_permission_denied">本地网络访问权限被拒绝。无法连接到 Fritz!Box。</string>
     <string name="smart_home_purchase_request">Control your AVM smart home devices with the Pro version</string>
     <string name="snoozeAfter">之后自动贪睡</string>
-    <string name="snoozeCycles">Auto snooze cycles before auto stop</string>
     <string name="snoozeTime">貪睡時間</string>
     <string name="snoozeUsingVolumeButtons">使用音量按钮暂停</string>
     <string name="speakTime">It is</string>

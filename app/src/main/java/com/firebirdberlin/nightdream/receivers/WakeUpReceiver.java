@@ -56,7 +56,7 @@ import java.util.Date;
 import java.util.Locale;
 
 public class WakeUpReceiver extends BroadcastReceiver {
-    private final static String TAG = "WakeUpReceiver";
+    private static final String TAG = WakeUpReceiver.class.getSimpleName();
 
     public static void schedule(Context context, DataSource db) {
         AlarmNotificationService.cancelNotification(context);
@@ -150,17 +150,18 @@ public class WakeUpReceiver extends BroadcastReceiver {
         AlarmNotificationService.cancelNotification(context);
         AlarmNotificationService.cancelJob(context);
         AlarmWifiService.cancelScheduledActivation(context);
-        deleteCurrentlyActiveAlarm(context, intent);
-        AlarmHandlerService.start(context);
-
-        buildNotification(context);
-    }
-
-    private void deleteCurrentlyActiveAlarm(Context context, Intent intent) {
         Bundle extras = (intent != null) ? intent.getExtras() : null;
         SimpleTime next = (extras != null) ? new SimpleTime(extras) : null;
-        AppEventBus.postSticky(new OnAlarmStarted(next));
         SqliteIntentService.deleteAlarm(context, next);
+        if (next != null && next.autoStopAtMillis > 0
+                && next.autoStopAtMillis <= System.currentTimeMillis()) {
+            SqliteIntentService.scheduleAlarm(context);
+            return;
+        }
+
+        AppEventBus.postSticky(new OnAlarmStarted(next));
+        AlarmHandlerService.start(context);
+        buildNotification(context);
     }
 
     private void buildNotification(Context context) {

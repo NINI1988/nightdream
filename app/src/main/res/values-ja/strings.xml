@@ -48,6 +48,7 @@ OR
     <string name="app_name">夜の時計</string>
     <string name="appearance">外観</string>
     <string name="auto_brightness">明るさ自動</string>
+    <string name="automaticAlarmStop">アラームを自動停止するまでの時間</string>
     <string name="autostartForNotificationsSummary">Activate the app when new notifications are shown.</string>
     <string name="autostartForNotificationsTitle">通知</string>
     <string name="autostart_message_disabled">作動時のオプションを設定するには、一旦スクリーンセーバーから外してください</string>
@@ -436,7 +437,6 @@ OR
     <string name="smart_home_permission_denied">Permission for local network access denied. Cannot connect to Fritz!Box.</string>
     <string name="smart_home_purchase_request">Control your AVM smart home devices with the Pro version</string>
     <string name="snoozeAfter">Auto snooze after</string>
-    <string name="snoozeCycles">Auto snooze cycles before auto stop</string>
     <string name="snoozeTime">スヌーズの間隔</string>
     <string name="snoozeUsingVolumeButtons">Snooze using the volume buttons</string>
     <string name="speakTime">It is</string>

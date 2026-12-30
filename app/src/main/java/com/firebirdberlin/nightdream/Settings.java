@@ -35,6 +35,7 @@ import android.os.Build;
 import android.text.format.DateFormat;
 import android.util.Log;
 
+import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 import androidx.preference.PreferenceManager;
 
@@ -204,7 +205,6 @@ public class Settings {
     public long snoozeTimeInMillis = 300000; // 5 min
     public boolean snoozeUsingVolumeButtons = false;
     public long autoSnoozeTimeInMillis = 120000; // 2 min
-    public int autoSnoozeCycles = 20;
     public String AlarmToneUri = "";
     public String AlarmToneName = "";
     public String backgroundImageURI = "";
@@ -321,9 +321,10 @@ public class Settings {
         return 60000L * preferences.getInt("snoozeTimeInMinutes", 5);
     }
 
-    public static int getAutoSnoozeCycles(Context context) {
+    public static long getAlarmAutoStopMillis(@NonNull Context context) {
         SharedPreferences preferences = context.getSharedPreferences(PREFS_KEY, 0);
-        return preferences.getInt("autoSnoozeCycles", 20);
+        int minutes = preferences.getInt("alarmAutoStopMinutes", 60);
+        return 60000L * Math.max(10, Math.min(180, minutes));
     }
 
     public static void setDefaultAlarmTone(Context context, String uriString) {
@@ -601,7 +602,6 @@ public class Settings {
         snoozeTimeInMillis = 60000L * settings.getInt("snoozeTimeInMinutes", 5);
         snoozeUsingVolumeButtons = settings.getBoolean("snoozeUsingVolumeButtons", false);
         autoSnoozeTimeInMillis = 60000L * settings.getInt("autoSnoozeTimeInMinutes", 2);
-        autoSnoozeCycles = settings.getInt("autoSnoozeCycles", 20);
 
         String time = settings.getString("sleepTimeInMinutesDefaultValue", "30");
         sleepTimeInMinutesDefaultValue = time.isEmpty() ? -1 : Integer.parseInt(time);
@@ -1305,7 +1305,6 @@ public class Settings {
     }
 
     public boolean isWithinAlwaysOnTime(int batteryLevel) {
-        final String TAG = "Settings";
         boolean isBatteryOk = (batteryLevel < 0) || (alwaysOnBatteryLevel <= batteryLevel); // Use -1 for unknown
 
         Log.d(TAG, "isWithinAlwaysOnTime check started:");

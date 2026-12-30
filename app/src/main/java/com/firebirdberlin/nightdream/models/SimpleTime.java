@@ -60,7 +60,7 @@ public class SimpleTime {
     public String soundUri;
     public Long nextEventAfter = null;
     public boolean vibrate = false;
-    public int numAutoSnoozeCycles = 0;
+    public long autoStopAtMillis;
     public String name = null;
 
     public SimpleTime() {
@@ -126,7 +126,7 @@ public class SimpleTime {
         this.nextEventAfter = bundle.getLong("nextEventAfter");
         this.radioStationIndex = bundle.getInt("radioStationIndex", -1);
         this.vibrate = bundle.getBoolean("vibrate", false);
-        this.numAutoSnoozeCycles = bundle.getInt("numAutoSnoozeCycles", 0);
+        this.autoStopAtMillis = bundle.getLong("autoStopAtMillis", 0);
         this.name = bundle.getString("name", null);
     }
 
@@ -217,7 +217,7 @@ public class SimpleTime {
         bundle.putString("name", this.name);
         bundle.putInt("radioStationIndex", this.radioStationIndex);
         bundle.putBoolean("vibrate", this.vibrate);
-        bundle.putInt("numAutoSnoozeCycles", this.numAutoSnoozeCycles);
+        bundle.putLong("autoStopAtMillis", this.autoStopAtMillis);
         if (this.nextEventAfter != null) {
             bundle.putLong("nextEventAfter", this.nextEventAfter);
         }

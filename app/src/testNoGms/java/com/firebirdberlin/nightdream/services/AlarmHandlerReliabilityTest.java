@@ -57,6 +57,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
+import org.robolectric.shadows.ShadowAlarmManager;
 
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -99,6 +100,73 @@ public class AlarmHandlerReliabilityTest {
         AlarmWifiService.restoreAfterAlarm(context);
         AlarmWifiService.restoreAfterManualRadio(context);
         AppEventBus.removeStickyEvent(OnAlarmStarted.class);
+    }
+
+    @Test
+    public void automaticSnoozePreservesDeadlineInDatabaseAndIntent() {
+        alarm.autoStopAtMillis = System.currentTimeMillis() + 600000L;
+        AlarmHandlerService.autoSnooze(context);
+        SimpleTime next = nextAlarm();
+        assertNotNull(next);
+        assertEquals(alarm.autoStopAtMillis, new SimpleTime(next.toBundle()).autoStopAtMillis);
+    }
+
+    @Test
+    public void automaticSnoozeAtDeadlineEndsAlarm() {
+        alarm.autoStopAtMillis = System.currentTimeMillis() + 300000L;
+        AlarmHandlerService.autoSnooze(context);
+        assertNull(nextAlarm());
+        assertNull(AlarmHandlerService.getCurrentlyActiveAlarm());
+    }
+
+    @Test
+    public void manualSnoozeStartsNewHour() {
+        alarm.autoStopAtMillis = System.currentTimeMillis() + 1000L;
+        long start = System.currentTimeMillis();
+        AlarmHandlerService.snooze(context);
+        SimpleTime next = nextAlarm();
+        assertNotNull(next);
+        assertEquals(start + 3600000L, next.autoStopAtMillis, 1000L);
+    }
+
+    @Test
+    public void ringingAlarmStopsAtConfiguredDeadline() {
+        context.getSharedPreferences(Settings.PREFS_KEY, 0).edit()
+                .putInt("alarmAutoStopMinutes", 10).commit();
+        AlarmHandlerService.start(context);
+        AlarmManager alarms = context.getSystemService(AlarmManager.class);
+        ShadowAlarmManager.ScheduledAlarm scheduled =
+                shadowOf(alarms).getScheduledAlarms().get(0);
+        assertEquals(System.currentTimeMillis() + 600000L, alarm.autoStopAtMillis, 1000L);
+        assertEquals(alarm.autoStopAtMillis, scheduled.getTriggerAtMs());
+        Intent stop = shadowOf(scheduled.operation).getSavedIntent();
+        new AlarmHandlerService().onReceive(context, stop);
+        assertNull(AlarmHandlerService.getCurrentlyActiveAlarm());
+        assertNull(nextAlarm());
+    }
+
+    @Test
+    public void oldDeadlineDoesNotStopLaterAlarm() {
+        AlarmHandlerService.start(context);
+        AlarmManager alarms = context.getSystemService(AlarmManager.class);
+        PendingIntent operation = shadowOf(alarms).getScheduledAlarms().get(0).operation;
+        Intent oldStop = shadowOf(operation).getSavedIntent();
+        AlarmHandlerService.stop(context);
+        SimpleTime later = new SimpleTime(8, 0);
+        later.autoStopAtMillis = alarm.autoStopAtMillis + 600000L;
+        AppEventBus.postSticky(new OnAlarmStarted(later));
+        new AlarmHandlerService().onReceive(context, oldStop);
+        assertEquals(later, AlarmHandlerService.getCurrentlyActiveAlarm());
+    }
+
+    private SimpleTime nextAlarm() {
+        DataSource db = new DataSource(context);
+        db.open();
+        try {
+            return db.getNextAlarmToSchedule();
+        } finally {
+            db.close();
+        }
     }
 
     @Test

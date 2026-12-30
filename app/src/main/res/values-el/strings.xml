@@ -48,6 +48,7 @@ OR
     <string name="app_name">Νυχτερινό ρολόι</string>
     <string name="appearance">Εμφάνιση </string>
     <string name="auto_brightness">Αυτόματη φωτεινότητα </string>
+    <string name="automaticAlarmStop">Αυτόματη διακοπή ξυπνητηριού μετά από</string>
     <string name="autostartForNotificationsSummary">Activate the app when new notifications are shown.</string>
     <string name="autostartForNotificationsTitle">Notifications</string>
     <string name="autostart_message_disabled">Παρακαλούμε απενεργοποιήτε την προφύλαξη οθόνης για να ενεργοποιήσετε τις επιλογές για την αυτόματη έναρξη  </string>
@@ -436,7 +437,6 @@ OR
     <string name="smart_home_permission_denied">Permission for local network access denied. Cannot connect to Fritz!Box.</string>
     <string name="smart_home_purchase_request">Control your AVM smart home devices with the Pro version</string>
     <string name="snoozeAfter">Auto snooze after</string>
-    <string name="snoozeCycles">Auto snooze cycles before auto stop</string>
     <string name="snoozeTime">Ώρα αναβολής</string>
     <string name="snoozeUsingVolumeButtons">Snooze using the volume buttons</string>
     <string name="speakTime">It is</string>

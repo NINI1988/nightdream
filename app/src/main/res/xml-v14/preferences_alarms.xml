@@ -86,14 +86,14 @@
         <de.firebirdberlin.preference.InlineSeekBarPreference
             app:iconSpaceReserved="false"
             xmlns:seekbar="http://schemas.android.com/apk/lib/android"
-            app:defaultValue="20"
-            app:key="autoSnoozeCycles"
-            app:title="@string/snoozeCycles"
+            app:defaultValue="60"
+            app:key="alarmAutoStopMinutes"
+            app:title="@string/automaticAlarmStop"
             seekbar:interval="1"
-            seekbar:max="20"
-            seekbar:min="0"
+            seekbar:max="180"
+            seekbar:min="10"
             seekbar:unitsLeft=""
-            seekbar:unitsRight=""/>
+            seekbar:unitsRight="min"/>
     </PreferenceCategory>
     <PreferenceCategory
         android:title="@string/behaviour"

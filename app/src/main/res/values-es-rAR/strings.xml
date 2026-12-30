@@ -48,6 +48,7 @@ OR
     <string name="app_name">Reloj Nocturno</string>
     <string name="appearance">Apariencia</string>
     <string name="auto_brightness">Brillo automático</string>
+    <string name="automaticAlarmStop">Detener la alarma automáticamente después de</string>
     <string name="autostartForNotificationsSummary">Activar la aplicación cuando se muestran nuevas notificaciones.</string>
     <string name="autostartForNotificationsTitle">Notificaciones</string>
     <string name="autostart_message_disabled">Desactive el protector de pantalla para activar las opciones de inicio automático.</string>
@@ -435,7 +436,6 @@ OR
     <string name="smart_home_permission_denied">Permiso de acceso a la red local denegado. No se puede conectar con Fritz!Box.</string>
     <string name="smart_home_purchase_request">Controle sus dispositivos inteligentes AVM con la versión Pro</string>
     <string name="snoozeAfter">Autoaplazar despues de</string>
-    <string name="snoozeCycles">Ciclos de repetición automática antes de la parada automática</string>
     <string name="snoozeTime">Tiempo de aplazamiento</string>
     <string name="snoozeUsingVolumeButtons">Aplazar usando los botones de volumen</string>
     <string name="speakTime">Son las</string>

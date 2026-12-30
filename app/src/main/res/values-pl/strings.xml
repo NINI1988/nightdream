@@ -48,6 +48,7 @@ OR
     <string name="app_name">Nocny zegar</string>
     <string name="appearance">Wygląd</string>
     <string name="auto_brightness">Auto jasność</string>
+    <string name="automaticAlarmStop">Automatycznie wyłącz budzik po</string>
     <string name="autostartForNotificationsSummary">Aktywuj aplikację, gdy wyświetlone zostanie nowe powiadomienie</string>
     <string name="autostartForNotificationsTitle">Powiadomienia</string>
     <string name="autostart_message_disabled">Proszę wyłącz wygaszacz ekranu (Daydream)  żeby aktywowac opcje autostartu</string>
@@ -435,7 +436,6 @@ OR
     <string name="smart_home_permission_denied">Odmowa dostępu do sieci lokalnej. Nie można połączyć się z Fritz!Box.</string>
     <string name="smart_home_purchase_request">Steruj swoimi urządzeniami smart home AVM dzięki wersji Pro</string>
     <string name="snoozeAfter">Auto drzemka po</string>
-    <string name="snoozeCycles">Cykle automatycznego drzemania przed zatrzymaniem</string>
     <string name="snoozeTime">Czas trwania drzemki</string>
     <string name="snoozeUsingVolumeButtons">Drzemka przy użyciu przycisków głośności</string>
     <string name="speakTime">Jest godzina</string>

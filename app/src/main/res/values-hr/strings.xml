@@ -48,6 +48,7 @@ OR
     <string name="app_name">Noćni sat</string>
     <string name="appearance">Izgled</string>
     <string name="auto_brightness">Automatska svjetlina</string>
+    <string name="automaticAlarmStop">Automatski zaustavi alarm nakon</string>
     <string name="autostartForNotificationsSummary">Prilikom pokretanja aplikacije automatsko zaključavanje korisničkog sučelja. Dugo pritisnite ikonu brave za otključavanje.</string>
     <string name="autostartForNotificationsTitle">Obavijesti</string>
     <string name="autostart_message_disabled">Onemogućite Screesavers (Daydream) da biste aktivirali opcije automatskog pokretanja.</string>
@@ -436,7 +437,6 @@ OR
     <string name="smart_home_permission_denied">Permission for local network access denied. Cannot connect to Fritz!Box.</string>
     <string name="smart_home_purchase_request">Control your AVM smart home devices with the Pro version</string>
     <string name="snoozeAfter">Auto snooze after</string>
-    <string name="snoozeCycles">Auto snooze cycles before auto stop</string>
     <string name="snoozeTime">Snooze time</string>
     <string name="snoozeUsingVolumeButtons">Snooze using the volume buttons</string>
     <string name="speakTime">It is</string>

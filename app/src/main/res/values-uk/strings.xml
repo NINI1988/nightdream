@@ -48,6 +48,7 @@ OR
     <string name="app_name">Нічний годинник</string>
     <string name="appearance">Вигляд</string>
     <string name="auto_brightness">Автояскравість</string>
+    <string name="automaticAlarmStop">Автоматично вимикати будильник через</string>
     <string name="autostartForNotificationsSummary">Активувати програму при появі нових сповіщень.</string>
     <string name="autostartForNotificationsTitle">Сповіщення</string>
     <string name="autostart_message_disabled">Будь ласка, вимкніть заставку (Daydream), щоб активувати меню автозапуску.</string>
@@ -436,7 +437,6 @@ OR
     <string name="smart_home_permission_denied">Доступ до локальної мережі відхилено. Не вдається підключитися до Fritz!Box.</string>
     <string name="smart_home_purchase_request">Керуйте своїми розумними пристроями AVM за допомогою Pro версії</string>
     <string name="snoozeAfter">Автоповтор через</string>
-    <string name="snoozeCycles">Цикли автоповтору до автозупинки</string>
     <string name="snoozeTime">Час до повторного сигналу</string>
     <string name="snoozeUsingVolumeButtons">Відкласти за допомогою кнопок гучності</string>
     <string name="speakTime">Зараз</string>

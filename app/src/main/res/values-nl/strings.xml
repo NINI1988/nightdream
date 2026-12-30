@@ -48,6 +48,7 @@ OR
     <string name="app_name">Nachtklok</string>
     <string name="appearance">Uiterlijk</string>
     <string name="auto_brightness">Automatische helderheid</string>
+    <string name="automaticAlarmStop">Wekker automatisch stoppen na</string>
     <string name="autostartForNotificationsSummary">Activeer de app als nieuwe berichten getoond worden</string>
     <string name="autostartForNotificationsTitle">Berichten</string>
     <string name="autostart_message_disabled">Zet de schermbeveiliging (Dagdromen) uit om de automatische startopties te activeren.</string>
@@ -436,7 +437,6 @@ OR
     <string name="smart_home_permission_denied">Toestemming voor lokale netwerktoegang geweigerd. Kan geen verbinding maken met Fritz!Box.</string>
     <string name="smart_home_purchase_request">Bedien uw AVM smart home-apparaten met de Pro-versie</string>
     <string name="snoozeAfter">Auto snooze na</string>
-    <string name="snoozeCycles">snoozeCycles</string>
     <string name="snoozeTime">Sluimertijd</string>
     <string name="snoozeUsingVolumeButtons">Snoozen met de volumeknoppen</string>
     <string name="speakTime">Het is</string>

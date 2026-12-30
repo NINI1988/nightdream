@@ -24,6 +24,7 @@ import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -42,8 +43,10 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.OneShotPreDrawListener;
 
 import com.firebirdberlin.nightdream.events.AppEventBus;
 import com.firebirdberlin.nightdream.events.OnAlarmEntryChanged;
@@ -64,6 +67,7 @@ import java.util.List;
 
 public class SetAlarmClockActivity extends BillingHelperActivity {
     private static final String TAG = SetAlarmClockActivity.class.getSimpleName();
+    private static final String EXTRA_ALARM_ID = "com.firebirdberlin.nightdream.EXTRA_ALARM_ID";
 
     static {
         AppCompatDelegate.setCompatVectorFromResourcesEnabled(true);
@@ -81,7 +85,14 @@ public class SetAlarmClockActivity extends BillingHelperActivity {
     private static Context context = null;
 
     public static void start(Context context) {
+        start(context, null);
+    }
+
+    public static void start(@NonNull Context context, @Nullable SimpleTime alarm) {
         Intent intent = new Intent(context, SetAlarmClockActivity.class);
+        if (alarm != null && alarm.id >= 0) {
+            intent.putExtra(EXTRA_ALARM_ID, alarm.id);
+        }
         context.startActivity(intent);
     }
 
@@ -137,9 +148,9 @@ public class SetAlarmClockActivity extends BillingHelperActivity {
         dateFormat = settings.dateFormat;
         radioStations = settings.getFavoriteRadioStations();
 
-        init();
-
         Intent intent = getIntent();
+        init(intent);
+        if (intent == null) return;
         Utility.logIntent(TAG, "onResume()", intent);
         if (AlarmClock.ACTION_SET_ALARM.equals(intent.getAction())) {
             intent.setAction(""); // clear that intent
@@ -169,12 +180,22 @@ public class SetAlarmClockActivity extends BillingHelperActivity {
         super.onDestroy();
     }
 
-    private void init() {
+    private void init(@Nullable Intent intent) {
         openDB();
         if (entries == null) {
             entries = db.getAlarms();
         }
-        update();
+        Long targetId = null;
+        if (intent != null && intent.hasExtra(EXTRA_ALARM_ID)) {
+            targetId = intent.getLongExtra(EXTRA_ALARM_ID, -1L);
+            intent.removeExtra(EXTRA_ALARM_ID);
+        }
+        update(targetId);
+        AlarmClockLayout target = layoutHashMap.get(targetId);
+        if (target != null) {
+            OneShotPreDrawListener.add(target, () -> target.requestRectangleOnScreen(
+                    new Rect(0, 0, target.getWidth(), target.getHeight()), true));
+        }
         if (entries != null && !entries.isEmpty()){
             conditionallyShowSnackBar();
         }
@@ -184,7 +205,7 @@ public class SetAlarmClockActivity extends BillingHelperActivity {
         update(null);
     }
 
-    private void update(Long highlight_entry_id) {
+    private void update(@Nullable Long targetId) {
         Collections.sort(entries, (obj1, obj2) -> obj1.getCalendar().compareTo(obj2.getCalendar()));
         scrollView.removeAllViews();
         for (SimpleTime entry : entries) {
@@ -197,7 +218,7 @@ public class SetAlarmClockActivity extends BillingHelperActivity {
                 layoutHashMap.put(entry.id, layout);
             }
 
-            if (highlight_entry_id != null && entry.id == highlight_entry_id) {
+            if (targetId != null && targetId.equals(entry.id)) {
                 layout.showSecondaryLayout(true);
             }
             scrollView.addView(layout);

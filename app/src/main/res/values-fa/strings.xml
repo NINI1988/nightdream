@@ -48,6 +48,7 @@ OR
     <string name="app_name">ساعت شبانه</string>
     <string name="appearance">رخ نما</string>
     <string name="auto_brightness">روشنایی خودکار</string>
+    <string name="automaticAlarmStop">توقف خودکار زنگ پس از</string>
     <string name="autostartForNotificationsSummary">هنگامی که اعلان های جدید نشان داده شد، برنامه را فعال کنید.</string>
     <string name="autostartForNotificationsTitle">اطلاعیه ها</string>
     <string name="autostart_message_disabled">خواهشمند است برای نگهداشتن حالت آماده بکار محافظ صفحه نمایش را از کار بیاندازید</string>
@@ -436,7 +437,6 @@ OR
     <string name="smart_home_permission_denied">اجازه دسترسی به شبکه محلی رد شد. نمی توان به Fritz!Box متصل شد.</string>
     <string name="smart_home_purchase_request">دستگاه های خانه هوشمند AVM خود را با نسخه Pro کنترل کنید</string>
     <string name="snoozeAfter">به تعویق انداختن خودکار بعد از</string>
-    <string name="snoozeCycles">چرخه های تعویق خودکار قبل از توقف خودکار</string>
     <string name="snoozeTime">زمان تعویق</string>
     <string name="snoozeUsingVolumeButtons">با استفاده از دکمه های میزان صدا به تعویق بیفتید</string>
     <string name="speakTime">هست</string>

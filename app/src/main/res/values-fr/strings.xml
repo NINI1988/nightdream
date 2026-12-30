@@ -48,6 +48,7 @@ OR
     <string name="app_name">Horloge nocturne</string>
     <string name="appearance">Apparence</string>
     <string name="auto_brightness">Luminosité automatique</string>
+    <string name="automaticAlarmStop">Arrêter automatiquement le réveil après</string>
     <string name="autostartForNotificationsSummary">Activer cette application lors de notification</string>
     <string name="autostartForNotificationsTitle">Notifications</string>
     <string name="autostart_message_disabled">Désactiver l\'économiseur d\'écran (Daydream) pour activer le démarrage automatique</string>
@@ -436,7 +437,6 @@ OR
     <string name="smart_home_permission_denied">Autorisation d\'accès au réseau local refusée. Impossible de se connecter à la Fritz!Box.</string>
     <string name="smart_home_purchase_request">Contrôlez vos appareils domestiques intelligents AVM avec la version Pro</string>
     <string name="snoozeAfter">Répétition automatique après</string>
-    <string name="snoozeCycles">Cycles de répétition automatique avant l\'arrêt automatique</string>
     <string name="snoozeTime">Durée du report</string>
     <string name="snoozeUsingVolumeButtons">Répétition avec les boutons de volume</string>
     <string name="speakTime">Il est</string>

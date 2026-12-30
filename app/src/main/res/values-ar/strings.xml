@@ -48,6 +48,7 @@ OR
     <string name="app_name">الساعة الليلية</string>
     <string name="appearance">المظهر</string>
     <string name="auto_brightness">سطوع تلقائي</string>
+    <string name="automaticAlarmStop">إيقاف المنبه تلقائيًا بعد</string>
     <string name="autostartForNotificationsSummary">قم بتنشيط التطبيق عند ظهور إشعارات جديدة</string>
     <string name="autostartForNotificationsTitle">إشعارات</string>
     <string name="autostart_message_disabled">يرجى تعطيل شاشات التوقف (أحلام اليقظة) للتنشيط</string>
@@ -435,7 +436,6 @@ OR
     <string name="smart_home_permission_denied">تم رفض إذن الوصول إلى الشبكة المحلية. لا يمكن الاتصال بـ Fritz!Box.</string>
     <string name="smart_home_purchase_request">تحكم في أجهزتك المنزلية الذكية AVM باستخدام الإصدار Pro</string>
     <string name="snoozeAfter">قيلولة بعد الظهر التلقائي بعد</string>
-    <string name="snoozeCycles">دورات الغفوة التلقائية قبل التوقف التلقائي</string>
     <string name="snoozeTime">وقت الغفوة</string>
     <string name="snoozeUsingVolumeButtons">قيلولة بعد الظهر باستخدام أزرار الصوت</string>
     <string name="speakTime">إنها</string>

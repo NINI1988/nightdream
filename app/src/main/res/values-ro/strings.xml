@@ -48,6 +48,7 @@ OR
     <string name="app_name">Ceas de noapte</string>
     <string name="appearance">Înfățișare</string>
     <string name="auto_brightness">Iluminare automată</string>
+    <string name="automaticAlarmStop">Oprește automat alarma după</string>
     <string name="autostartForNotificationsSummary">Activați aplicația când sunt afișate notificări noi.</string>
     <string name="autostartForNotificationsTitle">Notificări</string>
     <string name="autostart_message_disabled">Dezactivați screensaverele (Daydream) pentru a activa opțiunile de pornire automată.</string>
@@ -435,7 +436,6 @@ OR
     <string name="smart_home_permission_denied">Permisiunea pentru accesul la rețeaua locală a fost refuzată. Nu se poate conecta la Fritz!Box.</string>
     <string name="smart_home_purchase_request">Controlați-vă dispozitivele de casă inteligentă AVM cu versiunea Pro</string>
     <string name="snoozeAfter">Amânare automată după</string>
-    <string name="snoozeCycles">Ciclurile de amânare automată înainte de oprirea automată</string>
     <string name="snoozeTime">Timpul de amânare</string>
     <string name="snoozeUsingVolumeButtons">Amânați folosind butoanele de volum</string>
     <string name="speakTime">Este</string>

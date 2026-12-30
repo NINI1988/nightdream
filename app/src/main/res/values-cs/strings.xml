@@ -48,6 +48,7 @@ OR
     <string name="app_name">Noční hodiny</string>
     <string name="appearance">Vzhled</string>
     <string name="auto_brightness">Automatický jas</string>
+    <string name="automaticAlarmStop">Automaticky vypnout budík po</string>
     <string name="autostartForNotificationsSummary">Aktivovat aplikaci, když jsou zobrazena nová oznámení</string>
     <string name="autostartForNotificationsTitle">Notifikace</string>
     <string name="autostart_message_disabled">Pro funkci automatického startu vypněte šetřič obrazovky.</string>
@@ -435,7 +436,6 @@ OR
     <string name="smart_home_permission_denied">Povolení pro přístup k místní síti bylo zamítnuto. Nelze se připojit k Fritz!Box.</string>
     <string name="smart_home_purchase_request">Ovládejte svá chytrá domácí zařízení AVM pomocí verze Pro</string>
     <string name="snoozeAfter">Automatické odložení po</string>
-    <string name="snoozeCycles">Cykly automatického odložení před automatickým zastavením</string>
     <string name="snoozeTime">Doba odložení budíku</string>
     <string name="snoozeUsingVolumeButtons">Odložit pomocí tlačítek hlasitosti</string>
     <string name="speakTime">Je</string>

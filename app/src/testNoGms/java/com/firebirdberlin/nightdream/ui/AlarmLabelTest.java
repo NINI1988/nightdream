@@ -19,11 +19,21 @@
 package com.firebirdberlin.nightdream.ui;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.firebirdberlin.nightdream.DataSource;
+import com.firebirdberlin.nightdream.R;
+import com.firebirdberlin.nightdream.SetAlarmClockActivity;
 import com.firebirdberlin.nightdream.events.AppEventBus;
 import com.firebirdberlin.nightdream.events.OnAlarmStarted;
 import com.firebirdberlin.nightdream.models.SimpleTime;
@@ -31,13 +41,88 @@ import com.firebirdberlin.nightdream.services.AlarmService;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
 public class AlarmLabelTest {
+    @Test
+    public void tappingTimeRevealsOnlyTheDisplayedAlarm() {
+        try (ActivityController<Activity> host =
+                     Robolectric.buildActivity(Activity.class).setup()) {
+            Activity context = host.get();
+            DataSource db = new DataSource(context);
+            db.open();
+            long now = System.currentTimeMillis();
+            SimpleTime alarm = new SimpleTime(now + 3600000L);
+            alarm.isActive = true;
+            try {
+                for (int i = 0; i < 10; i++) {
+                    db.save(new SimpleTime(now + (i + 1) * 60000L));
+                }
+                db.save(new SimpleTime(now + 3600000L));
+                db.save(alarm);
+            } finally {
+                db.close();
+            }
+
+            AlarmClock clock = new AlarmClock(context);
+            clock.setClickable(true);
+            clock.updateTime(alarm);
+            clock.getAlarmClockView().postAlarmTime();
+            View label = clock.getChildAt(1);
+            tap(label, MotionEvent.ACTION_DOWN);
+            tap(label, MotionEvent.ACTION_UP);
+            Intent intent = shadowOf(context).getNextStartedActivity();
+            try (ActivityController<SetAlarmClockActivity> screen =
+                         Robolectric.buildActivity(SetAlarmClockActivity.class, intent).setup()) {
+                LinearLayout list = screen.get().findViewById(R.id.scroll_view);
+                View viewport = (View) list.getParent();
+                viewport.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY));
+                viewport.layout(0, 0, 800, 480);
+                list.getViewTreeObserver().dispatchOnPreDraw();
+                View target = null;
+                for (int i = 0; i < list.getChildCount(); i++) {
+                    View row = list.getChildAt(i);
+                    SimpleTime entry = (SimpleTime) row.findViewById(R.id.timeView).getTag();
+                    boolean selected = entry.id == alarm.id;
+                    assertEquals(selected ? View.VISIBLE : View.GONE,
+                            row.findViewById(R.id.secondaryLayout).getVisibility());
+                    if (selected) {
+                        target = row;
+                    }
+                }
+                assertNotNull(target);
+                assertTrue(viewport.getScrollY() > 0);
+                assertTrue(target.getTop() >= viewport.getScrollY());
+                assertTrue(target.getTop() < viewport.getScrollY() + viewport.getHeight());
+            }
+        }
+    }
+
+    private void tap(View label, int action) {
+        MotionEvent event = MotionEvent.obtain(0, 0, action, 1, 1, 0);
+        label.dispatchTouchEvent(event);
+        event.recycle();
+    }
+
+    @Test
+    public void normalLaunchKeepsAlarmsCollapsed() {
+        DataSource db = new DataSource(RuntimeEnvironment.getApplication());
+        db.save(new SimpleTime(7, 0));
+        db.close();
+        try (ActivityController<SetAlarmClockActivity> screen =
+                     Robolectric.buildActivity(SetAlarmClockActivity.class).setup()) {
+            View details = screen.get().findViewById(R.id.secondaryLayout);
+            assertEquals(View.GONE, details.getVisibility());
+        }
+    }
+
     @Test
     public void labelIsOptionalOnlyWhileRinging() {
         Context context = RuntimeEnvironment.getApplication();

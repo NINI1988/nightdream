@@ -352,8 +352,7 @@ public class AlarmClock extends RelativeLayout {
                                         && !hasMovedBeyondSlop
                                         && now - timestampDown < 500
                         ) {
-                            // treat as click
-                            SetAlarmClockActivity.start(getContext());
+                            SetAlarmClockActivity.start(getContext(), currentlyActiveAlarm);
                         }
                         isLongPressed = false;
                         hasMovedBeyondSlop = false;

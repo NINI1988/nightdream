@@ -145,10 +145,9 @@ public class AlarmClockView extends View {
                 blinkStateOn = false;
                 isSliding = false;
                 sliderHandleX = -1;
+                // The next alarm may already have arrived before the previous one stopped.
                 if (event instanceof OnAlarmStarted) {
                     activateAlarmUI();
-                } else {
-                    time = null;
                 }
                 if (isPowerNap() && isAlarmSet() && !alarmIsRunning()) {
                     handler.post(powerNapTick);

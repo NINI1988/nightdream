@@ -20,12 +20,15 @@ package com.firebirdberlin.nightdream.ui;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
+import android.app.AlarmManager;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -34,9 +37,11 @@ import android.widget.TextView;
 import com.firebirdberlin.nightdream.DataSource;
 import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.SetAlarmClockActivity;
+import com.firebirdberlin.nightdream.Utility;
 import com.firebirdberlin.nightdream.events.AppEventBus;
 import com.firebirdberlin.nightdream.events.OnAlarmStarted;
 import com.firebirdberlin.nightdream.models.SimpleTime;
+import com.firebirdberlin.nightdream.services.AlarmHandlerService;
 import com.firebirdberlin.nightdream.services.AlarmService;
 
 import org.junit.Test;
@@ -47,9 +52,82 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 
+import java.util.Calendar;
+
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
 public class AlarmLabelTest {
+    @Test
+    public void stoppingLastAlarmHidesTimeAndIcon() {
+        try (ActivityController<Activity> host =
+                     Robolectric.buildActivity(Activity.class).setup()) {
+            Activity context = host.get();
+            AlarmClock clock = new AlarmClock(context);
+            context.setContentView(clock);
+            SimpleTime alarm = new SimpleTime(7, 0);
+            alarm.name = "Morning";
+            AppEventBus.postSticky(new OnAlarmStarted(alarm));
+            AlarmService.isRunning = true;
+            try {
+                shadowOf(Looper.getMainLooper()).idle();
+                TextView label = (TextView) clock.getChildAt(1);
+                assertEquals(alarm.name, label.getText().toString());
+                AlarmHandlerService.stop(context);
+                AlarmService.isRunning = false;
+                shadowOf(Looper.getMainLooper()).idle();
+
+                assertNull(context.getSystemService(AlarmManager.class).getNextAlarmClock());
+                assertEquals("", label.getText().toString());
+                assertEquals(View.GONE, label.getVisibility());
+            } finally {
+                AlarmService.isRunning = false;
+                AlarmHandlerService.cancel(context);
+            }
+        }
+    }
+
+    @Test
+    public void stoppingDailyAlarmKeepsScheduledTimeVisible() {
+        try (ActivityController<Activity> host =
+                     Robolectric.buildActivity(Activity.class).setup()) {
+            Activity context = host.get();
+            SimpleTime alarm = new SimpleTime(System.currentTimeMillis() - 60000L);
+            alarm.isActive = true;
+            for (int day = Calendar.SUNDAY; day <= Calendar.SATURDAY; day++) {
+                alarm.addRecurringDay(day);
+            }
+            DataSource db = new DataSource(context);
+            db.open();
+            try {
+                db.save(alarm);
+            } finally {
+                db.close();
+            }
+
+            AlarmClock clock = new AlarmClock(context);
+            context.setContentView(clock);
+            AppEventBus.postSticky(new OnAlarmStarted(alarm));
+            AlarmService.isRunning = true;
+            try {
+                shadowOf(Looper.getMainLooper()).idle();
+                AlarmHandlerService.stop(context);
+                AlarmService.isRunning = false;
+                shadowOf(Looper.getMainLooper()).idle();
+
+                AlarmManager manager = context.getSystemService(AlarmManager.class);
+                assertNotNull(manager.getNextAlarmClock());
+                assertEquals(alarm.getMillis(), manager.getNextAlarmClock().getTriggerTime());
+                TextView label = (TextView) clock.getChildAt(1);
+                assertEquals(Utility.getTimeFormatted(context, alarm.getCalendar()),
+                        label.getText().toString());
+                assertEquals(View.VISIBLE, label.getVisibility());
+            } finally {
+                AlarmService.isRunning = false;
+                AlarmHandlerService.cancel(context);
+            }
+        }
+    }
+
     @Test
     public void tappingTimeRevealsOnlyTheDisplayedAlarm() {
         try (ActivityController<Activity> host =

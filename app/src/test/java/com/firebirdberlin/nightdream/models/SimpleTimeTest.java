@@ -59,6 +59,25 @@ public class SimpleTimeTest {
     }
 
     @Test
+    public void dailyAlarmKeepsNewYearsMorningAcrossMidnight() {
+        SimpleTime alarm = new SimpleTime(7, 0);
+        for (int day = Calendar.SUNDAY; day <= Calendar.SATURDAY; day++) {
+            alarm.addRecurringDay(day);
+        }
+        Calendar evening = getCalendarForDate(2026, Calendar.DECEMBER, 31);
+        evening.set(Calendar.HOUR_OF_DAY, 23);
+        Calendar morning = getCalendarForDate(2027, Calendar.JANUARY, 1);
+        morning.set(Calendar.HOUR_OF_DAY, 4);
+        Calendar expected = getCalendarForDate(2027, Calendar.JANUARY, 1);
+        expected.set(Calendar.HOUR_OF_DAY, 7);
+
+        Assert.assertEquals(expected.getTimeInMillis(),
+                alarm.getNextAlarmTime(evening).getTimeInMillis());
+        Assert.assertEquals(expected.getTimeInMillis(),
+                alarm.getNextAlarmTime(morning).getTimeInMillis());
+    }
+
+    @Test
     public void testSecondsDefaultZero() {
         SimpleTime defaultTime = new SimpleTime();
         Assert.assertEquals(0, defaultTime.second);

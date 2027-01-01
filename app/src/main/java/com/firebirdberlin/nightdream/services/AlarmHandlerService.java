@@ -34,7 +34,6 @@ import com.firebirdberlin.nightdream.PurchaseManager;
 import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
 import com.firebirdberlin.nightdream.events.AppEventBus;
-import com.firebirdberlin.nightdream.events.OnAlarmDeleted;
 import com.firebirdberlin.nightdream.events.OnAlarmStarted;
 import com.firebirdberlin.nightdream.events.OnAlarmStopped;
 import com.firebirdberlin.nightdream.models.SimpleTime;
@@ -199,8 +198,6 @@ public class AlarmHandlerService extends BroadcastReceiver {
             NotificationManager notificationManager =
                     (NotificationManager) context.getSystemService(NOTIFICATION_SERVICE);
             notificationManager.cancel(Config.NOTIFICATION_ID_DISMISS_ALARMS);
-        } else {
-            AppEventBus.publish(new OnAlarmDeleted());
         }
 
         AlarmNotificationService.cancelNotification(context);

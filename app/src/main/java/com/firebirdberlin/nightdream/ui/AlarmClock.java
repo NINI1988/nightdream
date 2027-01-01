@@ -46,16 +46,10 @@ import androidx.core.content.ContextCompat;
 import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.SetAlarmClockActivity;
 import com.firebirdberlin.nightdream.Utility;
-import com.firebirdberlin.nightdream.events.AppEventBus;
-import com.firebirdberlin.nightdream.events.OnAlarmDeleted;
-import com.firebirdberlin.nightdream.events.OnAlarmSet;
 import com.firebirdberlin.nightdream.models.SimpleTime;
 import com.firebirdberlin.nightdream.repositories.VibrationHandler;
 import com.firebirdberlin.nightdream.services.AlarmHandlerService;
 import com.firebirdberlin.nightdream.services.SqliteIntentService;
-
-import java.util.function.Consumer;
-
 
 public class AlarmClock extends RelativeLayout {
     private static final String TAG = AlarmClock.class.getSimpleName();
@@ -66,7 +60,6 @@ public class AlarmClock extends RelativeLayout {
     private int customSecondaryColor = Color.parseColor("#C2C2C2");
     private boolean showRingingAlarmLabel;
     private boolean hasUserInteraction = false;
-    private SimpleTime currentlyActiveAlarm = null;
     private final OnTouchListener onTouchListener;
 
     public AlarmClock(Context context) {
@@ -121,42 +114,14 @@ public class AlarmClock extends RelativeLayout {
         });
     }
 
-    private final Consumer<Object> eventListener = event -> {
-        if (event instanceof OnAlarmSet || event instanceof OnAlarmDeleted) {
-            post(() -> {
-                if (event instanceof OnAlarmSet) {
-                    SimpleTime entry = ((OnAlarmSet) event).entry;
-                    updateTime(entry);
-                } else {
-                    updateTime(null);
-                }
-            });
-        }
-    };
-
     public void updateTime(@Nullable SimpleTime time) {
-        currentlyActiveAlarm = time;
-        if (alarmClockView != null) {
-            alarmClockView.updateTime(currentlyActiveAlarm);
-        }
+        alarmClockView.updateTime(time);
     }
 
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        AppEventBus.addListener(eventListener);
-        alarmTimeTextView.post(() -> {
-            if (isAttachedToWindow()) {
-                SqliteIntentService.broadcastAlarm(getContext());
-            }
-        });
         alarmTimeTextView.setSelected(true);
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        super.onDetachedFromWindow();
-        AppEventBus.removeListener(eventListener);
     }
 
     public void setLocked(boolean on) {
@@ -245,10 +210,6 @@ public class AlarmClock extends RelativeLayout {
 
     public void snooze() {
         alarmClockView.snooze();
-    }
-
-    public void cancelAlarm() {
-        alarmClockView.cancelAlarm();
     }
 
     public void setPaddingHorizontal(int paddingHorizontal) {
@@ -344,15 +305,15 @@ public class AlarmClock extends RelativeLayout {
                                         && (rawX - startRawX) > threshold * alarmTimeTextView.getWidth()
                         ) {
                             //skip next alarm
-                            if (currentlyActiveAlarm != null) {
-                                SqliteIntentService.skipAlarm(getContext(), currentlyActiveAlarm);
+                            if (alarmClockView.time != null) {
+                                SqliteIntentService.skipAlarm(getContext(), alarmClockView.time);
                             }
                         } else if (
                                 !isLongPressed
                                         && !hasMovedBeyondSlop
                                         && now - timestampDown < 500
                         ) {
-                            SetAlarmClockActivity.start(getContext(), currentlyActiveAlarm);
+                            SetAlarmClockActivity.start(getContext(), alarmClockView.time);
                         }
                         isLongPressed = false;
                         hasMovedBeyondSlop = false;

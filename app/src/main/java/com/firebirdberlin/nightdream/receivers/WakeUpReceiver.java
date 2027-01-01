@@ -38,7 +38,7 @@ import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.SetAlarmClockActivity;
 import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
-import com.firebirdberlin.nightdream.events.OnAlarmSet;
+import com.firebirdberlin.nightdream.events.AppEventBus;
 import com.firebirdberlin.nightdream.events.OnAlarmStarted;
 import com.firebirdberlin.nightdream.models.SimpleTime;
 import com.firebirdberlin.nightdream.services.AlarmHandlerService;
@@ -48,8 +48,6 @@ import com.firebirdberlin.nightdream.services.SqliteIntentService;
 import com.firebirdberlin.nightdream.viewmodels.AlarmClockViewModel;
 import com.firebirdberlin.nightdream.widget.AlarmClockWidgetProvider;
 import com.firebirdberlin.nightdream.widget.ClockWidgetProvider;
-
-import com.firebirdberlin.nightdream.events.AppEventBus;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -74,7 +72,6 @@ public class WakeUpReceiver extends BroadcastReceiver {
             AlarmWifiService.cancelJob(context);
         }
 
-        AppEventBus.publish(new OnAlarmSet(next));
         AlarmClockViewModel.setNextAlarm(next);
         updateWidgets(context);
     }

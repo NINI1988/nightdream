@@ -28,22 +28,32 @@ import android.app.Activity;
 import android.app.AlarmManager;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.fragment.app.FragmentActivity;
+
 import com.firebirdberlin.nightdream.DataSource;
 import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.SetAlarmClockActivity;
+import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
 import com.firebirdberlin.nightdream.events.AppEventBus;
 import com.firebirdberlin.nightdream.events.OnAlarmStarted;
 import com.firebirdberlin.nightdream.models.SimpleTime;
 import com.firebirdberlin.nightdream.services.AlarmHandlerService;
 import com.firebirdberlin.nightdream.services.AlarmService;
+import com.firebirdberlin.nightdream.services.RadioStreamService;
+import com.firebirdberlin.nightdream.services.SqliteIntentService;
+import com.firebirdberlin.nightdream.viewmodels.AlarmClockViewModel;
 
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -57,13 +67,144 @@ import java.util.Calendar;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
 public class AlarmLabelTest {
+    @Before
+    @After
+    public void resetAlarmState() {
+        AlarmService.isRunning = false;
+        RadioStreamService.streamingMode = RadioStreamService.StreamingMode.INACTIVE;
+        AppEventBus.removeStickyEvent(OnAlarmStarted.class);
+        AlarmClockViewModel.setNextAlarm(null);
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    @Test
+    public void cancelledSwipePreservesAlarmScheduledDuringPreview() {
+        try (ActivityController<FragmentActivity> host =
+                     Robolectric.buildActivity(FragmentActivity.class).setup()) {
+            FragmentActivity context = host.get();
+            AlarmClockView view = new AlarmClockView(context);
+            view.setClickable(true);
+            view.setUseAlarmSwipeGesture(true, Settings.ALARM_SWIPE_MODE_ALARM);
+            view.layout(0, 0, 640, 120);
+            Bitmap bitmap = Bitmap.createBitmap(640, 120, Bitmap.Config.ARGB_8888);
+            view.draw(new Canvas(bitmap));
+            bitmap.recycle();
+            int x = view.touch_zone_radius / 2;
+            swipe(view, MotionEvent.ACTION_DOWN, x);
+            assertTrue(view.isInteractive());
+            swipe(view, MotionEvent.ACTION_MOVE, 320);
+            assertTrue(view.isUserChangesAlarmTime());
+
+            SimpleTime next = new SimpleTime(System.currentTimeMillis() + 3600000L);
+            next.isActive = true;
+            DataSource db = new DataSource(context);
+            db.open();
+            try {
+                db.save(next);
+            } finally {
+                db.close();
+            }
+            SqliteIntentService.scheduleAlarm(context);
+            shadowOf(Looper.getMainLooper()).idle();
+            view.updateTime(next);
+            AlarmManager manager = context.getSystemService(AlarmManager.class);
+            assertNotNull(manager.getNextAlarmClock());
+            assertEquals(next.getMillis(), manager.getNextAlarmClock().getTriggerTime());
+            swipe(view, MotionEvent.ACTION_MOVE, 360);
+            swipe(view, MotionEvent.ACTION_CANCEL, 360);
+            shadowOf(Looper.getMainLooper()).idle();
+
+            assertNotNull(manager.getNextAlarmClock());
+            assertEquals(next.getMillis(), manager.getNextAlarmClock().getTriggerTime());
+            assertEquals(Utility.getTimeFormatted(context, next.getCalendar()),
+                    view.getAlarmTimeFormatted());
+        }
+    }
+
+    private void swipe(AlarmClockView view, int action, float x) {
+        MotionEvent event = MotionEvent.obtain(0, 0, action, x, view.getHeight() - 1, 0);
+        try {
+            view.onTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private AlarmClock attachClock(FragmentActivity context) {
+        BottomPanelLayout panel = new BottomPanelLayout(context);
+        panel.setActivePanel(BottomPanelLayout.Panel.ALARM_CLOCK);
+        context.setContentView(panel);
+        return panel.getAlarmClock();
+    }
+
+    @Test
+    public void reattachingClockKeepsLatestScheduleAndSeparatesRingingAlarm() {
+        try (ActivityController<FragmentActivity> host =
+                     Robolectric.buildActivity(FragmentActivity.class).setup()) {
+            FragmentActivity context = host.get();
+            SimpleTime next = new SimpleTime(9, 45);
+            next.isActive = true;
+            AlarmClockViewModel.setNextAlarm(next);
+            AlarmClock clock = attachClock(context);
+            TextView label = (TextView) clock.getChildAt(1);
+            shadowOf(Looper.getMainLooper()).idle();
+            String expected = Utility.getTimeFormatted(context, next.getCalendar());
+            assertEquals(expected, label.getText().toString());
+
+            SimpleTime ringing = new SimpleTime(7, 0);
+            ringing.name = "Morning";
+            AlarmService.isRunning = true;
+            AppEventBus.postSticky(new OnAlarmStarted(ringing));
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(ringing.name, label.getText().toString());
+            assertEquals(next, clock.getAlarmClockView().time);
+
+            context.setContentView(new View(context));
+            AlarmService.isRunning = false;
+            AppEventBus.removeStickyEvent(OnAlarmStarted.class);
+            context.setContentView((View) clock.getParent());
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(expected, label.getText().toString());
+        }
+    }
+
+    @Test
+    public void snoozingShowsTheNewAndroidAlarmTime() {
+        try (ActivityController<FragmentActivity> host =
+                     Robolectric.buildActivity(FragmentActivity.class).setup()) {
+            FragmentActivity context = host.get();
+            AlarmClock clock = attachClock(context);
+            SimpleTime ringing = new SimpleTime(7, 0);
+            ringing.name = "Morning";
+            try {
+                AlarmService.isRunning = true;
+                AppEventBus.postSticky(new OnAlarmStarted(ringing));
+                shadowOf(Looper.getMainLooper()).idle();
+                AlarmHandlerService.snooze(context);
+                AlarmService.isRunning = false;
+                shadowOf(Looper.getMainLooper()).idle();
+
+                AlarmManager manager = context.getSystemService(AlarmManager.class);
+                assertNotNull(manager.getNextAlarmClock());
+                Calendar scheduled = Calendar.getInstance();
+                scheduled.setTimeInMillis(manager.getNextAlarmClock().getTriggerTime());
+                TextView label = (TextView) clock.getChildAt(1);
+                assertEquals(Utility.getTimeFormatted(context, scheduled),
+                        label.getText().toString());
+                assertEquals(View.VISIBLE, label.getVisibility());
+            } finally {
+                AlarmService.isRunning = false;
+                AlarmHandlerService.cancel(context);
+            }
+        }
+    }
+
     @Test
     public void stoppingLastAlarmHidesTimeAndIcon() {
-        try (ActivityController<Activity> host =
-                     Robolectric.buildActivity(Activity.class).setup()) {
-            Activity context = host.get();
-            AlarmClock clock = new AlarmClock(context);
-            context.setContentView(clock);
+        try (ActivityController<FragmentActivity> host =
+                     Robolectric.buildActivity(FragmentActivity.class).setup()) {
+            FragmentActivity context = host.get();
+            AlarmClock clock = attachClock(context);
             SimpleTime alarm = new SimpleTime(7, 0);
             alarm.name = "Morning";
             AppEventBus.postSticky(new OnAlarmStarted(alarm));
@@ -88,9 +229,9 @@ public class AlarmLabelTest {
 
     @Test
     public void stoppingDailyAlarmKeepsScheduledTimeVisible() {
-        try (ActivityController<Activity> host =
-                     Robolectric.buildActivity(Activity.class).setup()) {
-            Activity context = host.get();
+        try (ActivityController<FragmentActivity> host =
+                     Robolectric.buildActivity(FragmentActivity.class).setup()) {
+            FragmentActivity context = host.get();
             SimpleTime alarm = new SimpleTime(System.currentTimeMillis() - 60000L);
             alarm.isActive = true;
             for (int day = Calendar.SUNDAY; day <= Calendar.SATURDAY; day++) {
@@ -104,8 +245,8 @@ public class AlarmLabelTest {
                 db.close();
             }
 
-            AlarmClock clock = new AlarmClock(context);
-            context.setContentView(clock);
+            SqliteIntentService.scheduleAlarm(context);
+            AlarmClock clock = attachClock(context);
             AppEventBus.postSticky(new OnAlarmStarted(alarm));
             AlarmService.isRunning = true;
             try {

@@ -22,7 +22,9 @@
 - Do not add new dependencies without asking. Prefer libraries already in use:
   Volley (networking), Gson (JSON), Media3/ExoPlayer incl. HLS (audio/radio),
   WorkManager, Flexbox, Material, DataBinding.
-- New source files start with the GPLv3 license header used by neighbouring files.
+- New source files start with the GPLv3 license header used by neighbouring files and use
+  `NINI1988` as the copyright holder. Do not copy the upstream author's copyright name onto
+  newly created files.
 
 ## Build Flavors
 

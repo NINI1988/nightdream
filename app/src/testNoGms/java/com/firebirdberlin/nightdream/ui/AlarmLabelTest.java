@@ -38,13 +38,12 @@ import android.widget.TextView;
 
 import androidx.fragment.app.FragmentActivity;
 
+import com.firebirdberlin.nightdream.AlarmTestFixtures;
 import com.firebirdberlin.nightdream.DataSource;
 import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.SetAlarmClockActivity;
 import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
-import com.firebirdberlin.nightdream.events.AppEventBus;
-import com.firebirdberlin.nightdream.events.OnAlarmStarted;
 import com.firebirdberlin.nightdream.models.SimpleTime;
 import com.firebirdberlin.nightdream.services.AlarmHandlerService;
 import com.firebirdberlin.nightdream.services.AlarmService;
@@ -72,7 +71,9 @@ public class AlarmLabelTest {
     public void resetAlarmState() {
         AlarmService.isRunning = false;
         RadioStreamService.streamingMode = RadioStreamService.StreamingMode.INACTIVE;
-        AppEventBus.removeStickyEvent(OnAlarmStarted.class);
+        Context context = RuntimeEnvironment.getApplication();
+        AlarmHandlerService.cancel(context);
+        AlarmTestFixtures.clearAlarmDatabase(context);
         AlarmClockViewModel.setNextAlarm(null);
         shadowOf(Looper.getMainLooper()).idle();
     }
@@ -154,14 +155,14 @@ public class AlarmLabelTest {
             SimpleTime ringing = new SimpleTime(7, 0);
             ringing.name = "Morning";
             AlarmService.isRunning = true;
-            AppEventBus.postSticky(new OnAlarmStarted(ringing));
+            AlarmHandlerService.setCurrentlyActiveAlarm(ringing);
             shadowOf(Looper.getMainLooper()).idle();
             assertEquals(ringing.name, label.getText().toString());
             assertEquals(next, clock.getAlarmClockView().time);
 
             context.setContentView(new View(context));
             AlarmService.isRunning = false;
-            AppEventBus.removeStickyEvent(OnAlarmStarted.class);
+            AlarmHandlerService.setCurrentlyActiveAlarm(null);
             context.setContentView((View) clock.getParent());
             shadowOf(Looper.getMainLooper()).idle();
             assertEquals(expected, label.getText().toString());
@@ -178,7 +179,7 @@ public class AlarmLabelTest {
             ringing.name = "Morning";
             try {
                 AlarmService.isRunning = true;
-                AppEventBus.postSticky(new OnAlarmStarted(ringing));
+                AlarmHandlerService.setCurrentlyActiveAlarm(ringing);
                 shadowOf(Looper.getMainLooper()).idle();
                 AlarmHandlerService.snooze(context);
                 AlarmService.isRunning = false;
@@ -207,7 +208,7 @@ public class AlarmLabelTest {
             AlarmClock clock = attachClock(context);
             SimpleTime alarm = new SimpleTime(7, 0);
             alarm.name = "Morning";
-            AppEventBus.postSticky(new OnAlarmStarted(alarm));
+            AlarmHandlerService.setCurrentlyActiveAlarm(alarm);
             AlarmService.isRunning = true;
             try {
                 shadowOf(Looper.getMainLooper()).idle();
@@ -247,7 +248,7 @@ public class AlarmLabelTest {
 
             SqliteIntentService.scheduleAlarm(context);
             AlarmClock clock = attachClock(context);
-            AppEventBus.postSticky(new OnAlarmStarted(alarm));
+            AlarmHandlerService.setCurrentlyActiveAlarm(alarm);
             AlarmService.isRunning = true;
             try {
                 shadowOf(Looper.getMainLooper()).idle();
@@ -358,7 +359,7 @@ public class AlarmLabelTest {
 
         try {
             AlarmService.isRunning = true;
-            AppEventBus.postSticky(new OnAlarmStarted(alarm));
+            AlarmHandlerService.setCurrentlyActiveAlarm(alarm);
             clock.getAlarmClockView().postAlarmTime();
             assertEquals(View.GONE, label.getVisibility());
             clock.setShowRingingAlarmLabel(true);
@@ -369,7 +370,7 @@ public class AlarmLabelTest {
             assertEquals(View.GONE, label.getVisibility());
         } finally {
             AlarmService.isRunning = false;
-            AppEventBus.removeStickyEvent(OnAlarmStarted.class);
+            AlarmHandlerService.setCurrentlyActiveAlarm(null);
         }
         clock.getAlarmClockView().postAlarmTime();
         assertEquals(View.VISIBLE, label.getVisibility());

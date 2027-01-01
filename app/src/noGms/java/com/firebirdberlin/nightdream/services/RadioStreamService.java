@@ -74,7 +74,6 @@ import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
 import com.firebirdberlin.nightdream.VolumeControl;
 import com.firebirdberlin.nightdream.events.AppEventBus;
-import com.firebirdberlin.nightdream.events.OnAlarmStarted;
 import com.firebirdberlin.nightdream.events.OnRadioConnectionChanged;
 import com.firebirdberlin.nightdream.events.OnRadioStreamMetadataUpdated;
 import com.firebirdberlin.nightdream.events.OnRadioStreamReadyForPlayback;
@@ -470,7 +469,8 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                 case ACTION_START:
                     if (extras != null) {
                         SimpleTime requested = new SimpleTime(extras);
-                        if ((flags & START_FLAG_REDELIVERY) != 0 && !restoreAlarm(requested)) {
+                        if ((flags & START_FLAG_REDELIVERY) != 0
+                                && !AlarmHandlerService.restoreAlarm(requested)) {
                             stopSelf(startId);
                             return START_NOT_STICKY;
                         }
@@ -576,16 +576,6 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         }
 
         return Service.START_REDELIVER_INTENT;
-    }
-
-    private boolean restoreAlarm(SimpleTime requested) {
-        if (requested.autoStopAtMillis == 0) return true;
-        if (requested.autoStopAtMillis <= System.currentTimeMillis()) return false;
-        // Snooze and auto-stop look up this process-local event after a restart.
-        if (AlarmHandlerService.getCurrentlyActiveAlarm() == null) {
-            AppEventBus.postSticky(new OnAlarmStarted(requested));
-        }
-        return true;
     }
 
     private void initSleepTime() {

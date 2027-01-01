@@ -39,12 +39,12 @@ import android.net.NetworkCapabilities;
 import android.net.wifi.WifiManager;
 import android.os.Looper;
 
+import com.firebirdberlin.nightdream.AlarmTestFixtures;
 import com.firebirdberlin.nightdream.DataSource;
 import com.firebirdberlin.nightdream.Settings;
-import com.firebirdberlin.nightdream.events.AppEventBus;
-import com.firebirdberlin.nightdream.events.OnAlarmStarted;
 import com.firebirdberlin.nightdream.models.SimpleTime;
 import com.firebirdberlin.nightdream.receivers.WakeUpReceiver;
+import com.firebirdberlin.nightdream.viewmodels.AlarmClockViewModel;
 import com.firebirdberlin.radiostreamapi.models.RadioStation;
 
 import org.junit.After;
@@ -66,6 +66,51 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Config(sdk = 28)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class AlarmHandlerReliabilityTest {
+    public static class TestAlarmService extends AlarmService {
+        @Override
+        public void AlarmPlay() {
+        }
+    }
+
+    @Test
+    public void redeliveredLocalAlarmRestoresActiveAlarm() {
+        alarm.autoStopAtMillis = System.currentTimeMillis() + 600000L;
+        alarm.radioStationIndex = -1;
+        AlarmHandlerService.setCurrentlyActiveAlarm(null);
+        Intent intent = new Intent(context, AlarmService.class);
+        intent.putExtra("start alarm", true);
+        intent.putExtras(alarm.toBundle());
+        ServiceController<TestAlarmService> controller =
+                Robolectric.buildService(TestAlarmService.class).create();
+        try {
+            AlarmService service = controller.get();
+            service.onStartCommand(intent, android.app.Service.START_FLAG_REDELIVERY, 1);
+            assertNotNull(AlarmHandlerService.getCurrentlyActiveAlarm());
+            assertEquals(alarm.autoStopAtMillis,
+                    AlarmHandlerService.getCurrentlyActiveAlarm().autoStopAtMillis);
+        } finally {
+            controller.destroy();
+        }
+    }
+
+    @Test
+    public void redeliveredExpiredLocalAlarmDoesNotRestart() {
+        alarm.autoStopAtMillis = System.currentTimeMillis() - 1;
+        AlarmHandlerService.setCurrentlyActiveAlarm(null);
+        Intent intent = new Intent(context, AlarmService.class);
+        intent.putExtra("start alarm", true);
+        intent.putExtras(alarm.toBundle());
+        ServiceController<TestAlarmService> controller =
+                Robolectric.buildService(TestAlarmService.class).create();
+        try {
+            assertEquals(android.app.Service.START_NOT_STICKY,
+                    controller.get().onStartCommand(intent,
+                            android.app.Service.START_FLAG_REDELIVERY, 1));
+            assertFalse(AlarmService.isRunning);
+        } finally {
+            controller.destroy();
+        }
+    }
     private Context context;
     private SimpleTime alarm;
 
@@ -78,6 +123,10 @@ public class AlarmHandlerReliabilityTest {
         RadioStreamService.isRunning = false;
         RadioStreamService.streamingMode = RadioStreamService.StreamingMode.INACTIVE;
         AlarmHandlerService.cancel(context);
+        AlarmHandlerService.setCurrentlyActiveAlarm(null);
+        AlarmTestFixtures.clearAlarmDatabase(context);
+        AlarmClockViewModel.setNextAlarm(null);
+        shadowOf(Looper.getMainLooper()).idle();
         RadioStation station = new RadioStation();
         station.name = "Playlist";
         station.countryCode = "DE";
@@ -91,7 +140,7 @@ public class AlarmHandlerReliabilityTest {
         alarm.soundUri = "content://alarm/selected";
         alarm.vibrate = true;
         network(false);
-        AppEventBus.postSticky(new OnAlarmStarted(alarm));
+        AlarmHandlerService.setCurrentlyActiveAlarm(alarm);
     }
 
     @After
@@ -99,7 +148,10 @@ public class AlarmHandlerReliabilityTest {
         AlarmHandlerService.cancel(context);
         AlarmWifiService.restoreAfterAlarm(context);
         AlarmWifiService.restoreAfterManualRadio(context);
-        AppEventBus.removeStickyEvent(OnAlarmStarted.class);
+        AlarmHandlerService.setCurrentlyActiveAlarm(null);
+        AlarmTestFixtures.clearAlarmDatabase(context);
+        AlarmClockViewModel.setNextAlarm(null);
+        shadowOf(Looper.getMainLooper()).idle();
     }
 
     @Test
@@ -154,7 +206,7 @@ public class AlarmHandlerReliabilityTest {
         AlarmHandlerService.stop(context);
         SimpleTime later = new SimpleTime(8, 0);
         later.autoStopAtMillis = alarm.autoStopAtMillis + 600000L;
-        AppEventBus.postSticky(new OnAlarmStarted(later));
+        AlarmHandlerService.setCurrentlyActiveAlarm(later);
         new AlarmHandlerService().onReceive(context, oldStop);
         assertEquals(later, AlarmHandlerService.getCurrentlyActiveAlarm());
     }
@@ -309,7 +361,7 @@ public class AlarmHandlerReliabilityTest {
         SimpleTime newer = new SimpleTime(7, 1);
         newer.name = "Newer";
         newer.radioStationIndex = -1;
-        AppEventBus.postSticky(new OnAlarmStarted(newer));
+        AlarmHandlerService.setCurrentlyActiveAlarm(newer);
         AlarmHandlerService.start(context);
         assertStarted(AlarmService.class);
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61));
@@ -382,7 +434,7 @@ public class AlarmHandlerReliabilityTest {
             db.close();
         }
         assertNotNull(next);
-        AppEventBus.postSticky(new OnAlarmStarted(next));
+        AlarmHandlerService.setCurrentlyActiveAlarm(next);
         AlarmHandlerService.start(context);
         assertTrue(AlarmWifiService.isWaitingForAlarmNetwork());
         network(true);

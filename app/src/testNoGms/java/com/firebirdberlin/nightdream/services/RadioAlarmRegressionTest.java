@@ -51,14 +51,14 @@ import androidx.annotation.Nullable;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 
+import com.firebirdberlin.nightdream.AlarmTestFixtures;
 import com.firebirdberlin.nightdream.Config;
 import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
-import com.firebirdberlin.nightdream.events.AppEventBus;
-import com.firebirdberlin.nightdream.events.OnAlarmStarted;
 import com.firebirdberlin.nightdream.models.SimpleTime;
 import com.firebirdberlin.nightdream.ui.WebRadioLayout;
+import com.firebirdberlin.nightdream.viewmodels.AlarmClockViewModel;
 import com.firebirdberlin.radiostreamapi.models.RadioStation;
 
 import org.junit.After;
@@ -117,6 +117,11 @@ public class RadioAlarmRegressionTest {
         RadioStreamService.isRunning = false;
         RadioStreamService.alarmIsRunning = false;
         RadioStreamService.streamingMode = RadioStreamService.StreamingMode.INACTIVE;
+        AlarmHandlerService.cancel(context);
+        AlarmHandlerService.setCurrentlyActiveAlarm(null);
+        AlarmTestFixtures.clearAlarmDatabase(context);
+        AlarmClockViewModel.setNextAlarm(null);
+        shadowOf(Looper.getMainLooper()).idle();
         station = new RadioStation();
         station.name = "Alarm playlist";
         station.countryCode = "DE";
@@ -135,7 +140,7 @@ public class RadioAlarmRegressionTest {
     @After
     public void tearDown() {
         ShadowMediaPlayer.setCreateListener(null);
-        AppEventBus.removeStickyEvent(OnAlarmStarted.class);
+        AlarmHandlerService.setCurrentlyActiveAlarm(null);
         if (controller != null) {
             controller.destroy();
         }
@@ -145,6 +150,10 @@ public class RadioAlarmRegressionTest {
         RadioStreamService.isRunning = false;
         RadioStreamService.alarmIsRunning = false;
         RadioStreamService.streamingMode = RadioStreamService.StreamingMode.INACTIVE;
+        AlarmHandlerService.cancel(context);
+        AlarmTestFixtures.clearAlarmDatabase(context);
+        AlarmClockViewModel.setNextAlarm(null);
+        shadowOf(Looper.getMainLooper()).idle();
     }
 
     @Test
@@ -523,7 +532,7 @@ public class RadioAlarmRegressionTest {
     @Test
     public void dismissWithKeepRadioEnabledStopsTheLocalTone() {
         RadioStreamService service = createRunningPlaylistAlarm(true);
-        AppEventBus.postSticky(new OnAlarmStarted(alarm));
+        AlarmHandlerService.setCurrentlyActiveAlarm(alarm);
         service.onStatusCheckFinished(null);
         assertLocalAlarmStarted();
 
@@ -537,7 +546,7 @@ public class RadioAlarmRegressionTest {
     @Test
     public void snoozingLocalFallbackReleasesPlayerAndSchedulesNextAlarm() {
         RadioStreamService service = createRunningPlaylistAlarm(true);
-        AppEventBus.postSticky(new OnAlarmStarted(alarm));
+        AlarmHandlerService.setCurrentlyActiveAlarm(alarm);
         service.onStatusCheckFinished(null);
         assertLocalAlarmStarted();
 

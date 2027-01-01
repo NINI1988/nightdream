@@ -38,8 +38,6 @@ import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.SetAlarmClockActivity;
 import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
-import com.firebirdberlin.nightdream.events.AppEventBus;
-import com.firebirdberlin.nightdream.events.OnAlarmStarted;
 import com.firebirdberlin.nightdream.models.SimpleTime;
 import com.firebirdberlin.nightdream.services.AlarmHandlerService;
 import com.firebirdberlin.nightdream.services.AlarmNotificationService;
@@ -101,7 +99,7 @@ public class WakeUpReceiver extends BroadcastReceiver {
     }
 
     public static void cancelAlarm(Context context) {
-        AppEventBus.removeStickyEvent(OnAlarmStarted.class);
+        AlarmHandlerService.setCurrentlyActiveAlarm(null);
 
         PendingIntent pI = WakeUpReceiver.getPendingIntent(context, null, 0);
         AlarmManager am = (AlarmManager) (context.getSystemService(Context.ALARM_SERVICE));
@@ -156,7 +154,7 @@ public class WakeUpReceiver extends BroadcastReceiver {
             return;
         }
 
-        AppEventBus.postSticky(new OnAlarmStarted(next));
+        AlarmHandlerService.setCurrentlyActiveAlarm(next);
         AlarmHandlerService.start(context);
         buildNotification(context);
     }

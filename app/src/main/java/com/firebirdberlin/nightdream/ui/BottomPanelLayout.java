@@ -129,10 +129,9 @@ public class BottomPanelLayout extends FrameLayout {
         setClipChildren(false);
         view = new AlarmClock(context);
         AlarmClockViewModel.observeNextAlarm(context, nextAlarm -> {
+            handler.removeCallbacks(reevaluatePanelRunnable);
             nextAlarmTime = nextAlarm;
-            if (view != null) {
-                view.updateTime(nextAlarm);
-            }
+            view.updateTime(nextAlarm);
             if (nextAlarm != null) {
                 Log.d(TAG, "next alarm: " + nextAlarm);
 
@@ -140,7 +139,6 @@ public class BottomPanelLayout extends FrameLayout {
                     // re-evaluate panel one hour before the next alarm
                     long timeToStop = nextAlarmTime.getRemainingMillis() - 60 * 60000L;
                     Log.d(TAG, "reevaluatePanel in " + timeToStop);
-                    handler.removeCallbacks(reevaluatePanelRunnable);
                     handler.postDelayed(reevaluatePanelRunnable, timeToStop);
                 }
             } else {

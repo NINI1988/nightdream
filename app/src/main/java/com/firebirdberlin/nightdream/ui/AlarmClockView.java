@@ -46,6 +46,7 @@ import android.view.View;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.SetAlarmClockActivity;
@@ -79,6 +80,7 @@ public class AlarmClockView extends View {
     public int touch_zone_radius = 150;
     public int quiet_zone_size = 60;
     SimpleTime time = null;
+    private SimpleTime previewTime;
     GestureDetector mGestureDetector;
     GestureDetector.SimpleOnGestureListener mSimpleOnGestureListener = new LocalSimpleOnGestureListener();
     private boolean locked = false;
@@ -147,8 +149,6 @@ public class AlarmClockView extends View {
                 sliderHandleX = -1;
                 if (event instanceof OnAlarmStarted) {
                     activateAlarmUI();
-                } else {
-                    time = null;
                 }
                 if (isPowerNap() && isAlarmSet() && !alarmIsRunning()) {
                     handler.post(powerNapTick);
@@ -164,6 +164,7 @@ public class AlarmClockView extends View {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         AppEventBus.addListener(eventListener);
+        postAlarmTime();
         if (isPowerNap() && isAlarmSet() && !alarmIsRunning()) {
             handler.post(powerNapTick);
         }
@@ -348,9 +349,8 @@ public class AlarmClockView extends View {
         sliderHandleX = -1;
         userChangesAlarmTime = false;
         lastMoveEventY = null;
-        if (isPowerNapMode()) {
-            postAlarmTime();
-        }
+        previewTime = null;
+        postAlarmTime();
         invalidate();
         return handled;
     }
@@ -388,7 +388,6 @@ public class AlarmClockView extends View {
                         postAlarmTime();
                     }
                 } else if (userChangesAlarmTime) {
-                    cancelAlarm();
                     XYtotime(tX, tY);
                 }
                 this.invalidate();
@@ -399,7 +398,6 @@ public class AlarmClockView extends View {
                 if (dist > touch_zone_radius) {
                     if (isPowerNapMode()) {
                         Calendar nap = calculatePowerNapTime(tX);
-                        cancelAlarm();
                         setAlarmTime(nap.get(Calendar.HOUR_OF_DAY), nap.get(Calendar.MINUTE),
                                 nap.get(Calendar.SECOND));
                     } else {
@@ -524,15 +522,13 @@ public class AlarmClockView extends View {
     }
 
     private void setAlarmTime(int hour, int min, int second) {
-        if (time == null) {
-            time = new SimpleTime();
+        if (previewTime == null) {
+            previewTime = new SimpleTime();
         }
-        time.hour = hour;
-        time.min = min;
-        time.second = second;
-        time.soundUri = Settings.getDefaultAlarmTone(ctx);
-        time.radioStationIndex = Settings.getDefaultRadioStation(ctx);
-        previewText = Utility.getTimeFormatted(ctx, time.getCalendar());
+        previewTime.hour = hour;
+        previewTime.min = min;
+        previewTime.second = second;
+        previewText = Utility.getTimeFormatted(ctx, previewTime.getCalendar());
         postAlarmTime();
     }
 
@@ -747,7 +743,10 @@ public class AlarmClockView extends View {
                 }
             }
         }
-        if ((userChangesAlarmTime || isAlarmSet()) && time != null) {
+        if (userChangesAlarmTime && previewTime != null) {
+            return previewText;
+        }
+        if (time != null) {
             if (isPowerNap() && !userChangesAlarmTime) {
                 final long remainingMs = Math.max(0L, time.getRemainingMillis());
                 if (remainingMs <= 60 * 60 * 1000L) {
@@ -796,8 +795,6 @@ public class AlarmClockView extends View {
         if (!alarmIsRunning()) {
             SqliteIntentService.deleteAlarm(ctx, time);
         }
-        time = null;
-
         if (RadioStreamService.streamingMode == RadioStreamService.StreamingMode.ALARM) {
             Settings settings = new Settings(ctx);
             AlarmHandlerService.stop(ctx, settings.keepRadioStreamRunning);
@@ -818,45 +815,30 @@ public class AlarmClockView extends View {
     }
 
     private void setAlarm() {
+        if (previewTime == null) return;
         handler.removeCallbacks(blink);
         handler.removeCallbacks(powerNapTick);
         this.blinkStateOn = false;
-        time.isActive = true;
+        previewTime.isActive = true;
+        previewTime.soundUri = Settings.getDefaultAlarmTone(ctx);
+        previewTime.radioStationIndex = Settings.getDefaultRadioStation(ctx);
         if (isPowerNapMode()) {
-            time.name = getResources().getString(R.string.power_nap);
-            handler.post(powerNapTick);
+            previewTime.name = getResources().getString(R.string.power_nap);
         } else {
-            time.name = getResources().getString(R.string.alarm);
+            previewTime.name = getResources().getString(R.string.alarm);
         }
-        AlarmHandlerService.set(ctx, time);
+        AlarmHandlerService.set(ctx, previewTime);
     }
 
-    public void cancelAlarm() {
-        Log.d(TAG, "cancelAlarm()");
-        handler.removeCallbacks(powerNapTick);
-        if (isAlarmSet()) {
-            AlarmHandlerService.cancel(ctx);
-        }
-
-        this.time = null;
-    }
-
-    protected void updateTime(SimpleTime time) {
+    protected void updateTime(@Nullable SimpleTime time) {
         this.time = time;
         handler.removeCallbacks(powerNapTick);
-        if (isPowerNap() && isAlarmSet() && !alarmIsRunning()) {
+        if (isAttachedToWindow() && isPowerNap() && isAlarmSet() && !alarmIsRunning()) {
             handler.post(powerNapTick);
         }
-        post(() -> {
-            postAlarmTime();
-            invalidate();
-            if (time == null) {
-                Log.w(TAG, "no next alarm");
-            } else {
-                Log.w(TAG, String.format("next Alarm %02d:%02d", time.hour, time.min));
-            }
-            requestLayout();
-        });
+        postAlarmTime();
+        invalidate();
+        requestLayout();
     }
 
     @SuppressWarnings("deprecation")

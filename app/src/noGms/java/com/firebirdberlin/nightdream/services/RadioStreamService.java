@@ -18,6 +18,7 @@
 
 package com.firebirdberlin.nightdream.services;
 
+import android.annotation.SuppressLint;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.PendingIntent;
@@ -71,7 +72,6 @@ import com.firebirdberlin.nightdream.NightDreamActivity;
 import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
-import com.firebirdberlin.nightdream.ui.VolleySingleton;
 import com.firebirdberlin.nightdream.VolumeControl;
 import com.firebirdberlin.nightdream.events.AppEventBus;
 import com.firebirdberlin.nightdream.events.OnRadioConnectionChanged;
@@ -82,6 +82,7 @@ import com.firebirdberlin.nightdream.events.OnRadioStreamStopped;
 import com.firebirdberlin.nightdream.events.OnSleepTimeChanged;
 import com.firebirdberlin.nightdream.models.SimpleTime;
 import com.firebirdberlin.nightdream.repositories.VibrationHandler;
+import com.firebirdberlin.nightdream.ui.VolleySingleton;
 import com.firebirdberlin.radiostreamapi.PlaylistParser;
 import com.firebirdberlin.radiostreamapi.PlaylistRequestTask;
 import com.firebirdberlin.radiostreamapi.models.FavoriteRadioStations;
@@ -89,6 +90,8 @@ import com.firebirdberlin.radiostreamapi.models.PlaylistInfo;
 import com.firebirdberlin.radiostreamapi.models.RadioStation;
 
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 @OptIn(markerClass = UnstableApi.class)
@@ -134,7 +137,9 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     private boolean playlistFadeInStarted;
     private Settings settings = null;
     private SimpleTime alarmTime = null;
-    private boolean fallbackRequested;
+    private final ExecutorService alarmLoader = Executors.newSingleThreadExecutor();
+    private RadioAlarmFallback localAlarm;
+    private boolean stopping;
     private boolean foregroundFailed;
     private AudioManager alarmFocusManager;
     private final AudioManager.OnAudioFocusChangeListener alarmFocusListener = change -> {
@@ -331,7 +336,8 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
     public static void stop(Context context) {
         if (mRadioStreamService != null) {
-            mRadioStreamService.fallbackRequested = false;
+            mRadioStreamService.stopping = true;
+            mRadioStreamService.stopLocalAlarm();
             mRadioStreamService.cancelAlarmPlaybackTimeout();
             mRadioStreamService.cancelPlaybackNetworkWait();
         }
@@ -343,6 +349,10 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
     }
 
     public static void switchToRadioMode(Context context) {
+        if (mRadioStreamService != null && mRadioStreamService.localAlarm != null) {
+            stop(context);
+            return;
+        }
         Intent i = new Intent(context, RadioStreamService.class);
         i.setAction(ACTION_SWITCH_TO_RADIO_MODE);
         Utility.startForegroundService(context, i);
@@ -397,10 +407,6 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         note.flags |= Notification.FLAG_NO_CLEAR;
         note.flags |= Notification.FLAG_FOREGROUND_SERVICE;
 
-        startForegroundSafe(note);
-    }
-
-    private void startForegroundSafe(Notification note) {
         try {
             int foregroundServiceType = 0;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -415,11 +421,6 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         } catch (RuntimeException e) {
             foregroundFailed = true;
             Log.e(TAG, "Failed to start foreground service", e);
-            if (alarmIsRunning) {
-                startFallbackAlarm();
-            } else if (isRunning) {
-                stopSelf();
-            }
         }
     }
 
@@ -467,14 +468,22 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             switch (action) {
                 case ACTION_START:
                     if (extras != null) {
+                        SimpleTime requested = new SimpleTime(extras);
+                        if ((flags & START_FLAG_REDELIVERY) != 0
+                                && !AlarmHandlerService.restoreAlarm(requested)) {
+                            stopSelf(startId);
+                            return START_NOT_STICKY;
+                        }
                         wifiToken = AlarmWifiService.takeAlarmToken(this, wifiToken);
                         fadeInState.reset();
-                        fallbackRequested = false;
+                        stopLocalAlarm();
+                        stopping = false;
                         alarmIsRunning = true;
                         streamingMode = StreamingMode.ALARM;
-                        alarmTime = new SimpleTime(extras);
+                        alarmTime = requested;
                         if (foregroundFailed) {
-                            startFallbackAlarm();
+                            // No foreground service exists to host a local player.
+                            stopSelf();
                             return START_NOT_STICKY;
                         }
                         setAlarmVolume(settings.alarmVolume,
@@ -484,6 +493,12 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                         fadeInDelay = settings.alarmFadeInDurationSeconds * 1000L / maxVolumePercent;
 
                         radioStationIndex = alarmTime.radioStationIndex;
+                        if ((flags & START_FLAG_REDELIVERY) != 0) {
+                            startFallbackAlarm();
+                            handler.postDelayed(timeout, 60000 * 120);
+                            NightDreamActivity.start(this);
+                            return START_REDELIVER_INTENT;
+                        }
                         startWhenNetworkAvailable(radioStationIndex);
                         // stop the alarm automatically after playing for two hours
                         handler.postDelayed(timeout, 60000 * 120);
@@ -494,7 +509,8 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                     if (extras != null) {
                         wifiToken = AlarmWifiService.takeManualRadioToken(this, wifiToken);
                         manualRadioWifiRequestId = manualRadioStartRequestId;
-                        fallbackRequested = false;
+                        stopLocalAlarm();
+                        stopping = false;
                         cancelAlarmPlaybackTimeout();
                         alarmIsRunning = false;
                         fadeInState.reset();
@@ -522,10 +538,15 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
                     break;
                 case ACTION_STOP:
                     Log.d(TAG, "stopself");
+                    stopping = true;
                     stopSelf();
                     break;
                 case ACTION_SWITCH_TO_RADIO_MODE:
                     if (streamingMode == StreamingMode.ALARM) {
+                        if (localAlarm != null) {
+                            stop(this);
+                            return START_NOT_STICKY;
+                        }
                         wifiToken = AlarmWifiService.takeManualRadioToken(this, wifiToken);
                         streamingMode = StreamingMode.RADIO;
                         alarmIsRunning = false;
@@ -603,12 +624,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             playlistPlayback.close();
             playlistPlayback = null;
         }
-        if (statusCheckTask != null) {
-            statusCheckTask.cancel(true);
-        }
-        if (resolveStreamUrlTask != null) {
-            resolveStreamUrlTask.cancel(true);
-        }
+        cancelStreamRequests();
 
         cancelAlarmPlaybackTimeout();
         scheduleAlarmPlaybackTimeout();
@@ -632,6 +648,17 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         } else {
             statusCheckTask = new HttpStatusCheckTask(this);
             statusCheckTask.execute(streamURL);
+        }
+    }
+
+    private void cancelStreamRequests() {
+        if (statusCheckTask != null) {
+            statusCheckTask.cancel(true);
+            statusCheckTask = null;
+        }
+        if (resolveStreamUrlTask != null) {
+            resolveStreamUrlTask.cancel(true);
+            resolveStreamUrlTask = null;
         }
     }
 
@@ -668,7 +695,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
     @Override
     public void onPlaylistRequestFinished(PlaylistInfo result) {
-        if (destroyed || fallbackRequested) return;
+        if (ignoreRadioCallbacks()) return;
         if (result != null && result.valid) {
             statusCheckTask = new HttpStatusCheckTask(this);
             statusCheckTask.execute(result.streamUrl);
@@ -677,6 +704,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
         if (alarmIsRunning) {
             startFallbackAlarm();
+            return;
         }
 
         reportConnectionFailure();
@@ -686,7 +714,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
     @Override
     public void onStatusCheckFinished(HttpStatusCheckTask.HttpStatusCheckResult checkResult) {
-        if (destroyed || fallbackRequested) return;
+        if (ignoreRadioCallbacks()) return;
         if (checkResult != null && checkResult.isSuccess()) {
             streamURL = checkResult.url;
             playStream();
@@ -695,6 +723,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
         if (alarmIsRunning) {
             startFallbackAlarm();
+            return;
         }
 
         reportConnectionFailure();
@@ -709,9 +738,9 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         getSharedPreferences(Settings.PREFS_KEY, MODE_PRIVATE)
                 .unregisterOnSharedPreferenceChangeListener(adVolumePreferenceListener);
         destroyed = true;
-        boolean startLocalAlarm = fallbackRequested;
-        SimpleTime localAlarmTime = alarmTime;
-        fallbackRequested = false;
+        boolean startLocalAlarm = foregroundFailed && alarmIsRunning && !stopping;
+        stopLocalAlarm();
+        alarmLoader.shutdown();
         cancelAlarmPlaybackTimeout();
         boolean wasAlarm = streamingMode == StreamingMode.ALARM;
         boolean wasManualRadio = streamingMode == StreamingMode.RADIO;
@@ -719,13 +748,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         AppEventBus.removeListener(eventListener);
         sleepTimeInMillis = 0L;
 
-        if (statusCheckTask != null) {
-            statusCheckTask.cancel(true);
-        }
-
-        if (resolveStreamUrlTask != null) {
-            resolveStreamUrlTask.cancel(true);
-        }
+        cancelStreamRequests();
 
         if (streamingMode == StreamingMode.ALARM) {
             restoreAlarmVolume();
@@ -764,11 +787,9 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             AlarmWifiService.restoreAfterAlarm(this);
         }
         AppEventBus.publish(new OnRadioStreamStopped());
-        stopForeground(Service.STOP_FOREGROUND_DETACH);
-        // Both services use the same notification ID. Finish radio cleanup first so it
-        // cannot remove the local alarm notification or restore its volume afterwards.
+        stopForeground(Service.STOP_FOREGROUND_REMOVE);
         if (startLocalAlarm) {
-            AlarmService.startAlarm(this, localAlarmTime);
+            AlarmService.startAlarm(this, alarmTime);
         }
     }
 
@@ -806,16 +827,46 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         }
     }
 
+    private boolean ignoreRadioCallbacks() {
+        return destroyed || stopping || localAlarm != null;
+    }
+
     void startFallbackAlarm() {
-        if (destroyed || fallbackRequested || !alarmIsRunning) return;
-        fallbackRequested = true;
-        alarmIsRunning = false;
+        if (ignoreRadioCallbacks() || !alarmIsRunning) return;
+        localAlarm = new RadioAlarmFallback(this, settings, alarmLoader);
         cancelAlarmPlaybackTimeout();
-        stopSelf();
+        cancelPlaybackNetworkWait();
+        cancelStreamRequests();
+        cancelFaviconRequest();
+        stopPlaying();
+        restoreAlarmVolume();
+        currentStreamVolume = -1;
+        setAlarmVolume(settings.alarmVolume, false);
+        requestAlarmFocus();
+        localAlarm.start(alarmTime);
+        if (alarmTime != null && alarmTime.vibrate) {
+            vibrator.startVibration();
+        }
+        Notification note = Utility.buildNotification(this, Config.NOTIFICATION_CHANNEL_ID_RADIO)
+                .setContentTitle(getString(R.string.alarm))
+                .setSmallIcon(R.drawable.ic_audio)
+                .setOngoing(true)
+                .build();
+        notifyPlayback(note);
+    }
+
+    private void stopLocalAlarm() {
+        if (localAlarm == null) return;
+        localAlarm.close();
+        localAlarm = null;
+        vibrator.stopVibration();
+        releaseAlarmFocus();
+        restoreAlarmVolume();
+        currentStreamVolume = -1;
     }
 
     private void scheduleAlarmPlaybackTimeout() {
-        if (destroyed || fallbackRequested || !alarmIsRunning
+        if (ignoreRadioCallbacks() || !alarmIsRunning
                 || streamingMode != StreamingMode.ALARM || alarmPlaybackTimeoutPending) return;
         alarmPlaybackTimeoutPending = true;
         handler.postDelayed(alarmPlaybackTimeout, ALARM_PLAYBACK_TIMEOUT_MILLIS);
@@ -945,6 +996,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
                 @Override
                 public void onIsPlayingChanged(boolean isPlaying) {
+                    if (ignoreRadioCallbacks()) return;
                     Log.d(TAG, "onIsPlayingChanged() isPlaying: " + isPlaying);
                     handlePlaybackActivity(isPlaying);
                     scheduleAdVolumeTimeout();
@@ -967,16 +1019,14 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
                 @Override
                 public void onPlayerError(@NonNull PlaybackException error) {
+                    if (ignoreRadioCallbacks()) return;
                     Log.e(TAG, "Exoplayer Error: " + error.getMessage());
                     if (playlistPlayback != null && playlistPlayback.handleError()) return;
                     reportConnectionFailure();
                     updateNotification(error.getMessage());
                     if (alarmIsRunning) {
-                        Log.d(TAG, "stopself");
-                        stopSelf();
                         startFallbackAlarm();
-                        Toast.makeText(getApplicationContext(), getString(R.string.radio_stream_failure), Toast.LENGTH_SHORT).show();
-                    } else if (playlistPlayback != null) {
+                    } else {
                         stopSelf();
                     }
                 }
@@ -1028,7 +1078,7 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
     private void handleStateChange(int state) {
 
-        if (destroyed || fallbackRequested) return;
+        if (ignoreRadioCallbacks()) return;
         Log.d(TAG, "state:" + state);
         switch (state) {
             case ExoPlayer.STATE_READY:
@@ -1080,12 +1130,10 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
 
     }
 
-    @SuppressWarnings("deprecation")
     public void stopPlaying() {
         stopPlaying(false);
     }
 
-    @SuppressWarnings("deprecation")
     private void stopPlaying(boolean preserveTimers) {
         Log.d(TAG, "stopPlaying()");
         handler.removeCallbacks(adVolumeTimeout);
@@ -1110,9 +1158,6 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             }
             exoPlayer.release();
             exoPlayer = null;
-            Log.i(TAG, "notificationManager.cancel");
-            NotificationManagerCompat notificationManager = NotificationManagerCompat.from(this);
-            notificationManager.cancel(NOTIFY_ID);
         }
         resetAdVolume();
 
@@ -1124,21 +1169,14 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
             mediaSession.release();
             mediaSession = null;
         }
-        stopForeground(true);
     }
 
     @UnstableApi
     private void updateNotification(String title) {
+        if (ignoreRadioCallbacks()) return;
         Log.i(TAG, "UpdateNotification() Title: " + title);
 
         NotificationManagerCompat notificationManager = NotificationManagerCompat.from(this);
-        notificationManager.cancel(NOTIFY_ID);
-
-        // String action = this.intent.getAction();
-        // if (ACTION_START.equals(action) || exoPlayer == null) {
-        //     Log.d(TAG, "UpdateNotification() return. action: " + action + " - exoPlayer: " + exoPlayer);
-        //     return;
-        // }
 
         Intent notificationIntent = new Intent(this, NightDreamActivity.class);
         PendingIntent contentIntent = Utility.getImmutableActivity(this, 0, notificationIntent);
@@ -1182,7 +1220,17 @@ public class RadioStreamService extends Service implements HttpStatusCheckTask.A
         note.flags |= Notification.FLAG_NO_CLEAR;
         note.flags |= Notification.FLAG_FOREGROUND_SERVICE;
 
-        startForegroundSafe(note);
+        notifyPlayback(note);
+    }
+
+    @SuppressLint("MissingPermission")
+    private void notifyPlayback(Notification note) {
+        // Updating an existing notice must not require another foreground promotion.
+        try {
+            NotificationManagerCompat.from(this).notify(NOTIFY_ID, note);
+        } catch (SecurityException e) {
+            Log.w(TAG, "Playback notification update denied", e);
+        }
     }
 
     /*

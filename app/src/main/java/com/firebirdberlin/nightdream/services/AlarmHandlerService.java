@@ -29,12 +29,13 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.util.Log;
 
+import androidx.annotation.Nullable;
+
 import com.firebirdberlin.nightdream.Config;
 import com.firebirdberlin.nightdream.PurchaseManager;
 import com.firebirdberlin.nightdream.Settings;
 import com.firebirdberlin.nightdream.Utility;
 import com.firebirdberlin.nightdream.events.AppEventBus;
-import com.firebirdberlin.nightdream.events.OnAlarmDeleted;
 import com.firebirdberlin.nightdream.events.OnAlarmStarted;
 import com.firebirdberlin.nightdream.events.OnAlarmStopped;
 import com.firebirdberlin.nightdream.models.SimpleTime;
@@ -42,6 +43,7 @@ import com.firebirdberlin.nightdream.receivers.WakeUpReceiver;
 
 public class AlarmHandlerService extends BroadcastReceiver {
     private static final String TAG = AlarmHandlerService.class.getSimpleName();
+    private static volatile SimpleTime activeAlarm;
     private static final String ACTION_AUTO_STOP = "com.firebirdberlin.nightdream.ACTION_AUTO_STOP";
     private static final String ACTION_SKIP_ALARM = "com.firebirdberlin.nightdream.ACTION_SKIP_ALARM";
     private static final String ACTION_STOP_ALARM = "com.firebirdberlin.nightdream.ACTION_STOP_ALARM";
@@ -163,9 +165,25 @@ public class AlarmHandlerService extends BroadcastReceiver {
         return i;
     }
 
+    @Nullable
     public static SimpleTime getCurrentlyActiveAlarm() {
-        OnAlarmStarted event = AppEventBus.getStickyEvent(OnAlarmStarted.class);
-        return (event != null) ? event.entry : null;
+        return activeAlarm;
+    }
+
+    public static void setCurrentlyActiveAlarm(@Nullable SimpleTime alarm) {
+        activeAlarm = alarm;
+        if (alarm != null) {
+            AppEventBus.publish(new OnAlarmStarted(alarm));
+        }
+    }
+
+    static boolean restoreAlarm(SimpleTime alarm) {
+        if (alarm.autoStopAtMillis == 0) return true;
+        if (alarm.autoStopAtMillis <= System.currentTimeMillis()) return false;
+        if (activeAlarm == null) {
+            setCurrentlyActiveAlarm(alarm);
+        }
+        return true;
     }
 
     private static void stopAlarm(Context context) {
@@ -199,8 +217,6 @@ public class AlarmHandlerService extends BroadcastReceiver {
             NotificationManager notificationManager =
                     (NotificationManager) context.getSystemService(NOTIFICATION_SERVICE);
             notificationManager.cancel(Config.NOTIFICATION_ID_DISMISS_ALARMS);
-        } else {
-            AppEventBus.publish(new OnAlarmDeleted());
         }
 
         AlarmNotificationService.cancelNotification(context);

@@ -205,9 +205,14 @@ public class AlarmService extends Service
         Bundle extras = intent.getExtras();
         if (extras != null) {
             if (intent.hasExtra("start alarm")) {
+                alarmTime = new SimpleTime(intent.getExtras());
+                if ((flags & START_FLAG_REDELIVERY) != 0
+                        && !AlarmHandlerService.restoreAlarm(alarmTime)) {
+                    stopSelf(startId);
+                    return Service.START_NOT_STICKY;
+                }
                 isRunning = true;
                 settings = new Settings(this);
-                alarmTime = new SimpleTime(intent.getExtras());
                 if (alarmTime.radioStationIndex >= 0) {
                     wifiToken = AlarmWifiService.takeAlarmToken(this, wifiToken);
                 }

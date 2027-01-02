@@ -22,7 +22,9 @@
 - Do not add new dependencies without asking. Prefer libraries already in use:
   Volley (networking), Gson (JSON), Media3/ExoPlayer incl. HLS (audio/radio),
   WorkManager, Flexbox, Material, DataBinding.
-- New source files start with the GPLv3 license header used by neighbouring files.
+- New source files start with the GPLv3 license header used by neighbouring files and use
+  `NINI1988` as the copyright holder. Do not copy the upstream author's copyright name onto
+  newly created files.
 
 ## Build Flavors
 
@@ -206,3 +208,29 @@ Replace the version numbers and codes with the actual previous and current versi
 - Android SDK: `G:\Programme\AndroidSdk`
 - Android Studio JDK: `G:\Programme\AndroidStudio\jbr`
 - Gradle: use the project-local wrapper `.\gradlew.bat`
+- In PowerShell, set `JAVA_HOME` to the Android Studio JDK and add its `bin` directory
+  to `PATH` before running Gradle. Leave `GRADLE_USER_HOME` unchanged. Gradle needs
+  write access to its cache and Robolectric separately needs the user profile for
+  `.robolectric-download-lock`. Example:
+  ```powershell
+  $env:JAVA_HOME = 'G:\Programme\AndroidStudio\jbr'
+  $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+  .\gradlew.bat testNoGmsDebugUnitTest
+  ```
+- Always use `-PisolatedAlarmTests=true` for device tests. Without it, Gradle can
+  uninstall the normal app during cleanup and erase its alarms and preferences,
+  even if the tests abort at their initial package check. Never run unqualified
+  `connectedCheck` or `connectedNoGmsDebugAndroidTest` on a user's device.
+- Run ordinary device tests against the isolated app, excluding the restart class.
+  Run that class separately via the host script with Wi-Fi connected. The script
+  builds both APKs, clears the isolated app's data and coordinates the force-stop.
+  ```powershell
+  $restartClass = 'com.firebirdberlin.nightdream.services.AlarmWifiRestartDeviceTest'
+  .\gradlew.bat -PisolatedAlarmTests=true connectedNoGmsDebugAndroidTest `
+    "-Pandroid.testInstrumentationRunnerArguments.notClass=$restartClass"
+  $serial = (& 'G:\Programme\AndroidSdk\platform-tools\adb.exe' get-serialno).Trim()
+  .\scripts\Test-AlarmWifiRestart.ps1 -Serial $serial
+  ```
+  Verify the target is `io.github.nini1988.nightdream.noGms.alarmtests` before
+  clearing data or stopping a test process. Use `installNoGmsDebug -PisolatedAlarmTests=false`
+  only for a requested normal installation and verify the installed package and version.

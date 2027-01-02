@@ -22,15 +22,12 @@ import android.content.Context;
 import android.util.Log;
 
 import com.firebirdberlin.nightdream.DataSource;
-import com.firebirdberlin.nightdream.events.AppEventBus;
-import com.firebirdberlin.nightdream.events.OnAlarmSet;
-import com.firebirdberlin.nightdream.events.OnAlarmStarted;
 import com.firebirdberlin.nightdream.models.SimpleTime;
 import com.firebirdberlin.nightdream.receivers.WakeUpReceiver;
 
 public class SqliteIntentService {
 
-    private static final String TAG = "SqliteIntentService";
+    private static final String TAG = SqliteIntentService.class.getSimpleName();
 
     static void saveTime(Context context, SimpleTime time) {
         Log.d(TAG, "save(time)");
@@ -84,22 +81,5 @@ public class SqliteIntentService {
         db.open();
         WakeUpReceiver.schedule(context, db);
         db.close();
-    }
-
-    public static void broadcastAlarm(Context context) {
-        Log.d(TAG, "broadcastNextAlarm()");
-        SimpleTime next = getLastActivatedAlarmTime();
-        if (next == null) {
-            DataSource db = new DataSource(context);
-            db.open();
-            next = db.getNextAlarmToSchedule();
-            db.close();
-        }
-        AppEventBus.publish(new OnAlarmSet(next));
-    }
-
-    static SimpleTime getLastActivatedAlarmTime() {
-        OnAlarmStarted event = AppEventBus.getStickyEvent(OnAlarmStarted.class);
-        return (event != null) ? event.entry : null;
     }
 }

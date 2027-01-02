@@ -1,6 +1,6 @@
 /*
  * NightDream
- * Copyright (C) 2026 Stefan Fruhner
+ * Copyright (C) 2026 NINI1988
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,26 +25,40 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.app.AlarmManager;
+import android.app.ForegroundServiceStartNotAllowedException;
+import android.app.Notification;
+import android.app.NotificationManager;
 import android.app.Service;
 import android.app.job.JobInfo;
 import android.app.job.JobParameters;
 import android.app.job.JobScheduler;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.net.Uri;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.Looper;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 
+import com.firebirdberlin.nightdream.AlarmTestFixtures;
 import com.firebirdberlin.nightdream.Config;
 import com.firebirdberlin.nightdream.R;
 import com.firebirdberlin.nightdream.Settings;
+import com.firebirdberlin.nightdream.Utility;
 import com.firebirdberlin.nightdream.models.SimpleTime;
 import com.firebirdberlin.nightdream.ui.WebRadioLayout;
+import com.firebirdberlin.nightdream.viewmodels.AlarmClockViewModel;
 import com.firebirdberlin.radiostreamapi.models.RadioStation;
 
 import org.junit.After;
@@ -56,10 +70,17 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.LooperMode;
+import org.robolectric.shadows.ShadowMediaPlayer;
+import org.robolectric.shadows.util.DataSource;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 
 @RunWith(RobolectricTestRunner.class)
 @org.robolectric.annotation.Config(sdk = 28)
@@ -82,6 +103,7 @@ public class RadioAlarmRegressionTest {
     private SimpleTime alarm;
     private RadioStation station;
     private ServiceController<RadioStreamService> controller;
+    private final List<MediaPlayer> localPlayers = new ArrayList<>();
 
     @Before
     public void setUp() {
@@ -95,6 +117,11 @@ public class RadioAlarmRegressionTest {
         RadioStreamService.isRunning = false;
         RadioStreamService.alarmIsRunning = false;
         RadioStreamService.streamingMode = RadioStreamService.StreamingMode.INACTIVE;
+        AlarmHandlerService.cancel(context);
+        AlarmHandlerService.setCurrentlyActiveAlarm(null);
+        AlarmTestFixtures.clearAlarmDatabase(context);
+        AlarmClockViewModel.setNextAlarm(null);
+        shadowOf(Looper.getMainLooper()).idle();
         station = new RadioStation();
         station.name = "Alarm playlist";
         station.countryCode = "DE";
@@ -105,10 +132,15 @@ public class RadioAlarmRegressionTest {
         alarm = new SimpleTime(7, 0);
         alarm.radioStationIndex = 0;
         alarm.name = "Morning alarm";
+        ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(context,
+                Utility.getDefaultAlarmToneUri()), new ShadowMediaPlayer.MediaInfo(60000, 0));
+        ShadowMediaPlayer.setCreateListener((player, shadow) -> localPlayers.add(player));
     }
 
     @After
     public void tearDown() {
+        ShadowMediaPlayer.setCreateListener(null);
+        AlarmHandlerService.setCurrentlyActiveAlarm(null);
         if (controller != null) {
             controller.destroy();
         }
@@ -118,6 +150,10 @@ public class RadioAlarmRegressionTest {
         RadioStreamService.isRunning = false;
         RadioStreamService.alarmIsRunning = false;
         RadioStreamService.streamingMode = RadioStreamService.StreamingMode.INACTIVE;
+        AlarmHandlerService.cancel(context);
+        AlarmTestFixtures.clearAlarmDatabase(context);
+        AlarmClockViewModel.setNextAlarm(null);
+        shadowOf(Looper.getMainLooper()).idle();
     }
 
     @Test
@@ -163,6 +199,87 @@ public class RadioAlarmRegressionTest {
         controller.destroy();
         controller = null;
         assertNotNull(jobs.getPendingJob(Config.JOB_ID_WIFI_SHUTDOWN));
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = 31)
+    public void redeliveredAlarmStartsLocalToneWithoutTryingRadio() {
+        assertRedeliveredAlarmStartsLocalTone(false);
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = 31)
+    public void redeliveredAlarmKeepsLocalToneWhenForegroundUpdatesAreDenied() {
+        assertRedeliveredAlarmStartsLocalTone(true);
+    }
+
+    private void assertRedeliveredAlarmStartsLocalTone(boolean denyForegroundUpdates) {
+        ServiceController<RestrictedRadioService> restarted =
+                Robolectric.buildService(RestrictedRadioService.class).create();
+        RestrictedRadioService service = restarted.get();
+        ReflectionHelpers.setStaticField(RadioStreamService.class, "mRadioStreamService", service);
+        Intent start = new Intent(context, RadioStreamService.class).setAction("start");
+        alarm.autoStopAtMillis = System.currentTimeMillis() + 600000L;
+        start.putExtras(alarm.toBundle());
+        try {
+            assertNotNull(shadowOf(service).getLastForegroundNotification());
+            if (denyForegroundUpdates) {
+                shadowOf(service).setThrowInStartForeground(
+                        new ForegroundServiceStartNotAllowedException("Update denied"));
+            }
+            assertEquals(Service.START_REDELIVER_INTENT,
+                    service.onStartCommand(start, Service.START_FLAG_REDELIVERY, 1));
+            SimpleTime active = AlarmHandlerService.getCurrentlyActiveAlarm();
+            assertNotNull(active);
+            assertEquals(alarm.autoStopAtMillis, active.autoStopAtMillis);
+            assertEquals(0, service.radioStartAttempts);
+            assertNull(ReflectionHelpers.getField(service, "exoPlayer"));
+            awaitLocalPreparation(service);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(1, localPlayers.size());
+            assertTrue(localPlayers.get(0).isPlaying());
+            assertTrue(shadowOf(localPlayers.get(0)).getLeftVolume() > 0f);
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31));
+            assertTrue("Local alarm must keep playing after 31 seconds",
+                    localPlayers.get(0).isPlaying());
+            assertEquals(0, service.radioStartAttempts);
+        } finally {
+            restarted.destroy();
+        }
+    }
+
+    public static class RestrictedRadioService extends RadioStreamService {
+        boolean localAlarmDenied;
+        int radioStartAttempts;
+
+        @Override
+        public void onPlaylistRequestFinished(com.firebirdberlin.radiostreamapi.models.PlaylistInfo result) {
+            radioStartAttempts++;
+            super.onPlaylistRequestFinished(result);
+        }
+
+        @Override
+        @Nullable
+        public ComponentName startForegroundService(@NonNull Intent intent) {
+            if (new ComponentName(this, AlarmService.class).equals(intent.getComponent())) {
+                localAlarmDenied = true;
+                throw new ForegroundServiceStartNotAllowedException("Local alarm denied");
+            }
+            return super.startForegroundService(intent);
+        }
+    }
+
+    @Test
+    public void redeliveryAfterAutoStopDoesNotRestartPlayback() {
+        controller = Robolectric.buildService(RadioStreamService.class).create();
+        alarm.autoStopAtMillis = System.currentTimeMillis() - 1;
+        Intent start = new Intent(context, RadioStreamService.class).setAction("start");
+        start.putExtras(alarm.toBundle());
+        int result = controller.get().onStartCommand(start, Service.START_FLAG_REDELIVERY, 1);
+        assertEquals(Service.START_NOT_STICKY, result);
+        assertTrue(shadowOf(controller.get()).isStoppedBySelf());
+        assertFalse(AlarmHandlerService.alarmIsRunning());
+        assertNull(AlarmHandlerService.getCurrentlyActiveAlarm());
     }
 
     @Test
@@ -227,7 +344,10 @@ public class RadioAlarmRegressionTest {
 
         RadioStreamService.start(context, alarm);
 
-        assertLocalAlarmStarted();
+        Intent started = shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService();
+        assertNotNull(started);
+        assertEquals(AlarmService.class.getName(), started.getComponent().getClassName());
+        assertEquals(alarm.name, new SimpleTime(started.getExtras()).name);
     }
 
     @Test
@@ -247,6 +367,7 @@ public class RadioAlarmRegressionTest {
         deliverPlaybackState(service, Player.STATE_ENDED);
         shadowOf(Looper.getMainLooper()).idle();
 
+        assertTrue(localPlayers.isEmpty());
         assertNull(shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService());
     }
 
@@ -303,14 +424,16 @@ public class RadioAlarmRegressionTest {
     @Test
     public void stoppingAlarmCancelsFallbackAlreadyRequestedBeforeDestruction() {
         RadioStreamService service = createRunningPlaylistAlarm(true);
-        ReflectionHelpers.setStaticField(RadioStreamService.class, "mRadioStreamService", service);
         deliverPlaybackState(service, Player.STATE_ENDED);
 
         RadioStreamService.stop(context);
+        awaitLocalPreparation(service);
         controller.destroy();
         controller = null;
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61));
 
+        assertEquals(1, localPlayers.size());
+        assertEquals(ShadowMediaPlayer.State.END, shadowOf(localPlayers.get(0)).getState());
         assertNull(shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService());
     }
 
@@ -334,6 +457,7 @@ public class RadioAlarmRegressionTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61));
 
         assertFalse(shadowOf(service).isStoppedBySelf());
+        assertTrue(localPlayers.isEmpty());
         assertNull(shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService());
     }
 
@@ -347,6 +471,7 @@ public class RadioAlarmRegressionTest {
         shadowOf(Looper.getMainLooper()).idle();
 
         assertFalse(shadowOf(service).isStoppedBySelf());
+        assertTrue(localPlayers.isEmpty());
         assertNull(shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService());
     }
 
@@ -356,11 +481,79 @@ public class RadioAlarmRegressionTest {
 
         deliverPlaybackState(service, Player.STATE_ENDED);
         service.onStatusCheckFinished(null);
-        assertTrue(shadowOf(service).isStoppedBySelf());
-        assertNull(shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService());
         assertLocalAlarmStarted();
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61));
 
+        assertEquals(1, localPlayers.size());
+        assertTrue(localPlayers.get(0).isPlaying());
+        assertNull(shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService());
+    }
+
+    @Test
+    public void localFallbackUsesSelectedToneAndReleasesItOnStop() {
+        alarm.soundUri = "content://test/selected";
+        ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(context, Uri.parse(alarm.soundUri)),
+                new ShadowMediaPlayer.MediaInfo(60000, 0));
+        RadioStreamService service = createRunningPlaylistAlarm(true);
+        AudioManager audio = context.getSystemService(AudioManager.class);
+        int originalVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM);
+        service.onPlaylistRequestFinished(null);
+        assertLocalAlarmStarted();
+        MediaPlayer player = localPlayers.get(0);
+        assertEquals(DataSource.toDataSource(context, Uri.parse(alarm.soundUri)),
+                shadowOf(player).getDataSource());
+        controller.destroy();
+        controller = null;
+        assertEquals(ShadowMediaPlayer.State.END, shadowOf(player).getState());
+        assertEquals(originalVolume, audio.getStreamVolume(AudioManager.STREAM_ALARM));
+        assertFalse(AlarmHandlerService.alarmIsRunning());
+    }
+
+    @Test
+    public void missingSelectedTonePlaysSystemAlarmWithoutStartingAnotherService() {
+        alarm.soundUri = "content://test/missing";
+        ShadowMediaPlayer.addException(DataSource.toDataSource(context, Uri.parse(alarm.soundUri)),
+                new IOException("Missing tone"));
+        RadioStreamService service = createRunningPlaylistAlarm(true);
+        service.onStatusCheckFinished(null);
+        awaitLocalPreparation(service);
+        shadowOf(Looper.getMainLooper()).idle();
+        awaitLocalPreparation(service);
+        shadowOf(Looper.getMainLooper()).idle();
+
+        assertEquals(2, localPlayers.size());
+        assertEquals(ShadowMediaPlayer.State.END, shadowOf(localPlayers.get(0)).getState());
+        assertTrue(localPlayers.get(1).isPlaying());
+        assertEquals(Utility.getDefaultAlarmToneUri(),
+                shadowOf(localPlayers.get(1)).getSourceUri());
+        assertNull(shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService());
+    }
+
+    @Test
+    public void dismissWithKeepRadioEnabledStopsTheLocalTone() {
+        RadioStreamService service = createRunningPlaylistAlarm(true);
+        AlarmHandlerService.setCurrentlyActiveAlarm(alarm);
+        service.onStatusCheckFinished(null);
+        assertLocalAlarmStarted();
+
+        AlarmHandlerService.stop(context, true);
+
+        assertEquals(ShadowMediaPlayer.State.END, shadowOf(localPlayers.get(0)).getState());
+        assertNull(shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService());
+        assertNull(AlarmHandlerService.getCurrentlyActiveAlarm());
+    }
+
+    @Test
+    public void snoozingLocalFallbackReleasesPlayerAndSchedulesNextAlarm() {
+        RadioStreamService service = createRunningPlaylistAlarm(true);
+        AlarmHandlerService.setCurrentlyActiveAlarm(alarm);
+        service.onStatusCheckFinished(null);
+        assertLocalAlarmStarted();
+
+        AlarmHandlerService.snooze(context);
+
+        assertEquals(ShadowMediaPlayer.State.END, shadowOf(localPlayers.get(0)).getState());
+        assertNotNull(context.getSystemService(AlarmManager.class).getNextAlarmClock());
         assertNull(shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService());
     }
 
@@ -493,6 +686,7 @@ public class RadioAlarmRegressionTest {
     private RadioStreamService createRunningPlaylistAlarm(boolean live) {
         controller = Robolectric.buildService(RadioStreamService.class).create();
         RadioStreamService service = controller.get();
+        ReflectionHelpers.setStaticField(RadioStreamService.class, "mRadioStreamService", service);
         RadioStreamService.isRunning = true;
         RadioStreamService.alarmIsRunning = true;
         RadioStreamService.streamingMode = RadioStreamService.StreamingMode.ALARM;
@@ -515,16 +709,28 @@ public class RadioAlarmRegressionTest {
                 ReflectionHelpers.ClassParameter.from(int.class, state));
     }
 
-    private void assertLocalAlarmStarted() {
-        // Android destroys a service asynchronously after stopSelf(). Complete that
-        // lifecycle step before checking the handoff to the local alarm service.
-        if (controller != null && shadowOf(controller.get()).isStoppedBySelf()) {
-            controller.destroy();
-            controller = null;
+    private void awaitLocalPreparation(RadioStreamService service) {
+        ExecutorService loader = ReflectionHelpers.getField(service, "alarmLoader");
+        try {
+            loader.submit(() -> null).get(5, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            throw new AssertionError("Local alarm preparation failed", e);
         }
-        Intent started = shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService();
-        assertNotNull("A silent radio alarm must start the local alarm service", started);
-        assertEquals(AlarmService.class.getName(), started.getComponent().getClassName());
-        assertEquals(alarm.name, new SimpleTime(started.getExtras()).name);
+    }
+
+    private void assertLocalAlarmStarted() {
+        RadioStreamService service = controller.get();
+        assertFalse(shadowOf(service).isStoppedBySelf());
+        assertFalse(shadowOf(service).isForegroundStopped());
+        assertNull(ReflectionHelpers.getField(service, "exoPlayer"));
+        assertTrue(AlarmHandlerService.alarmIsRunning());
+        awaitLocalPreparation(service);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+        assertEquals(1, localPlayers.size());
+        MediaPlayer player = localPlayers.get(0);
+        assertTrue(player.isPlaying());
+        assertTrue(shadowOf(player).getLeftVolume() > 0f);
+        assertEquals(AudioAttributes.USAGE_ALARM, shadowOf(player).getAudioAttributes().getUsage());
+        assertNull(shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService());
     }
 }
